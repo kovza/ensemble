@@ -1,0 +1,12 @@
+#!/bin/sh
+# Ensemble commit-msg hook: refuses a commit whose message holds a secret.
+# Turned on with the pre-commit hook:  git config core.hooksPath .githooks
+root=$(git rev-parse --show-toplevel) || exit 1
+if ! command -v node >/dev/null 2>&1; then
+  echo "commit-msg: Node is needed for the secret scan; nothing was committed." >&2
+  exit 1
+fi
+node "$root/scripts/scan-secrets.mjs" --message="$1" || {
+  echo "commit-msg: remove the secret from the message (and revoke it if it was real), then commit again." >&2
+  exit 1
+}

@@ -1,0 +1,10 @@
+# Written by Claude Code when the mod loads; not source.
+.claude-plugin/types/
+node_modules/
+.DS_Store
+# Never commit credentials.
+.env
+.env.*
+*.key
+*.pem
+.credentials.json

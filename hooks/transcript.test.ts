@@ -1,0 +1,196 @@
+import { expect, test } from 'claude-code/testing'
+import { isRealUserPrompt, parseConversation, parseDigest, parseLive } from './transcript'
+
+// Synthetic fixtures only: invented text, no real paths or content.
+let n = 0
+const ts = () => new Date(Date.UTC(2026, 0, 1, 0, 0, n++)).toISOString()
+const jsonl = (...rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n')
+const user = (content: unknown, extra: object = {}) => ({ type: 'user', cwd: '/work/demo', timestamp: ts(), message: { role: 'user', content }, ...extra })
+const asst = (mid: string, content: object[], extra: object = {}) => ({ type: 'assistant', cwd: '/work/demo', timestamp: ts(), uuid: `u-${n}`, message: { id: mid, role: 'assistant', content }, ...extra })
+const say = (text: string) => ({ type: 'text', text })
+const use = (id: string, name: string, input: object = {}) => ({ type: 'tool_use', id, name, input })
+const result = (id: string, content: string, extra: object = {}) => user([{ type: 'tool_result', tool_use_id: id, content }], extra)
+
+const askInput = {
+  questions: [{
+    question: 'Which color?',
+    header: 'Color',
+    multiSelect: true,
+    options: [{ label: 'Red (Recommended)', description: 'warm' }, { label: 'Blue', description: 'cool' }, { label: 'Green (recommended) ' }],
+  }],
+}
+const cleanOptions = [
+  { label: 'Red', description: 'warm', isRecommended: true },
+  { label: 'Blue', description: 'cool', isRecommended: false },
+  { label: 'Green', isRecommended: true },
+]
+
+test('title precedence: custom over ai over first prompt', async () => {
+  const base = [user('  hello   there\n friend '), asst('m1', [say('hi')])]
+  expect(parseDigest('s', jsonl(...base)).title).toBe('hello there friend')
+  expect(parseDigest('s', jsonl(...base, { type: 'ai-title', aiTitle: 'AI one' }, { type: 'ai-title', aiTitle: 'AI two' })).title).toBe('AI two')
+  expect(parseDigest('s', jsonl({ type: 'custom-title', customTitle: 'Mine' }, ...base, { type: 'ai-title', aiTitle: 'AI' })).title).toBe('Mine')
+  expect(parseDigest('s', jsonl(user('x'.repeat(300)))).title.length).toBe(200)
+  expect(parseDigest('s', '').title).toBe('')
+})
+
+test('tail mode skips the cut first line and broken lines', async () => {
+  const text = jsonl(user('first prompt'), asst('m1', [say('one')]), asst('m2', [say('two')]))
+  const cut = text.slice(10) + '\n{not json'
+  const d = parseDigest('s', cut, { isTail: true })
+  // The prompt was cut off, so the title falls back to Claude's first line, marked as weak.
+  expect(d.title).toBe('one')
+  expect(d.titleFrom).toBe('reply')
+  expect(d.lastReply).toBe('two')
+  expect(d.cwd).toBe('/work/demo')
+  expect(d.lastActivityMs > 0).toBe(true)
+  expect(parseDigest('s', text).title).toBe('first prompt')
+  expect(parseDigest('s', text).titleFrom).toBe('prompt')
+})
+
+test('lastReply joins rows of the latest message with text, skipping sidechains', async () => {
+  const d = parseDigest('s', jsonl(
+    user('go'),
+    asst('m1', [say('old reply')]),
+    user('again'),
+    asst('m2', [{ type: 'thinking', thinking: '' }]),
+    asst('m2', [say('  part one ')]),
+    asst('m2', [use('t1', 'Read')]),
+    result('t1', 'file body'),
+    asst('m3', [say('part two')]),
+    asst('m3', [say('part three')]),
+    asst('side', [say('from a subagent')], { isSidechain: true }),
+  ))
+  expect(d.lastReply).toBe('part two\n\npart three')
+  expect(d.endedWith).toBe('reply')
+  const d2 = parseDigest('s', jsonl(user('go'), asst('m1', [say(' a ')]), asst('m1', [use('t', 'Bash')]), asst('m1', [say('b')])))
+  expect(d2.lastReply).toBe('a\n\nb')
+})
+
+test('pending question with Recommended stripped', async () => {
+  const d = parseDigest('s', jsonl(user('pick one'), asst('m1', [say('Choosing.')]), asst('m1', [use('q1', 'AskUserQuestion', askInput)])))
+  expect(d.pending).toBe('question')
+  expect(d.endedWith).toBe('tool')
+  expect(d.question).toEqual({ question: 'Which color?', header: 'Color', options: cleanOptions, multiSelect: true, isAnswered: false, answers: [] })
+})
+
+test('answered question maps answers from toolUseResult', async () => {
+  const d = parseDigest('s', jsonl(
+    user('pick'),
+    asst('m1', [use('q1', 'AskUserQuestion', askInput)]),
+    result('q1', 'ignored', { toolUseResult: { answers: { 'Which color?': 'Red, Blue' } } }),
+    asst('m2', [say('Got it.')]),
+  ))
+  expect(d.pending).toBe('none')
+  expect(d.question?.isAnswered).toBe(true)
+  expect(d.question?.answers).toEqual(['Red', 'Blue'])
+  // a later real prompt drops an answered question
+  const later = parseDigest('s', jsonl(
+    user('pick'), asst('m1', [use('q1', 'AskUserQuestion', askInput)]),
+    result('q1', 'x', { toolUseResult: { answers: { 'Which color?': 'Blue' } } }),
+    asst('m2', [say('ok')]), user('next task'), asst('m3', [say('done')]),
+  ))
+  expect(later.question).toBeUndefined()
+})
+
+test('answered question falls back to result text, keeps typed answers', async () => {
+  const mk = (answer: string) => parseDigest('s', jsonl(
+    user('pick'),
+    asst('m1', [use('q1', 'AskUserQuestion', askInput)]),
+    result('q1', `User has answered your questions: "Which color?"="${answer}". You can now continue.`),
+  ))
+  expect(mk('green').question?.answers).toEqual(['Green'])
+  expect(mk('Something "else", maybe').question?.answers).toEqual(['Something "else", maybe'])
+  expect(mk('Blue').endedWith).toBe('user')
+})
+
+test('plan pending only in the last turn', async () => {
+  const pending = parseDigest('s', jsonl(user('plan it'), asst('m1', [use('p1', 'ExitPlanMode', { plan: 'steps' })])))
+  expect(pending.pending).toBe('plan')
+  const stale = parseDigest('s', jsonl(user('plan it'), asst('m1', [use('p1', 'ExitPlanMode', {})]), user('never mind'), asst('m2', [say('ok')])))
+  expect(stale.pending).toBe('none')
+  const done = parseDigest('s', jsonl(user('plan it'), asst('m1', [use('p1', 'ExitPlanMode', {})]), result('p1', 'approved')))
+  expect(done.pending).toBe('none')
+})
+
+test('error and interrupted endings', async () => {
+  expect(parseDigest('s', jsonl(user('go'), asst('m1', [say('API Error: boom')], { isApiErrorMessage: true }))).endedWith).toBe('error')
+  expect(parseDigest('s', jsonl(user('go'), { type: 'system', subtype: 'api_error', timestamp: ts() })).endedWith).toBe('error')
+  expect(parseDigest('s', jsonl(user('go'), asst('m1', [say('wor')]), user([say('[Request interrupted by user]')]))).endedWith).toBe('interrupted')
+  expect(parseDigest('s', jsonl(user('go'), asst('m1', [say('hi')]), { type: 'attachment', timestamp: ts() }, { type: 'last-prompt' })).endedWith).toBe('reply')
+  expect(parseDigest('s', jsonl(user('go'))).endedWith).toBe('user')
+  expect(parseDigest('s', jsonl({ type: 'ai-title', aiTitle: 't' })).endedWith).toBe('unknown')
+})
+
+test('sidechain rows are ignored for ending, question and reply', async () => {
+  const d = parseDigest('s', jsonl(
+    user('go'),
+    asst('m1', [say('main reply')]),
+    asst('x', [use('q9', 'AskUserQuestion', askInput)], { isSidechain: true }),
+    user('sub prompt', { isSidechain: true }),
+  ))
+  expect(d.endedWith).toBe('reply')
+  expect(d.lastReply).toBe('main reply')
+  expect(d.question).toBeUndefined()
+  expect(d.pending).toBe('none')
+})
+
+test('background work and awaiting peer', async () => {
+  const bg = parseDigest('s', jsonl(user('go'), asst('m1', [say('started')]), { type: 'system', subtype: 'turn_duration', pendingBackgroundAgentCount: 2 }, { type: 'system', subtype: 'stop_hook_summary' }))
+  expect(bg.hasBackgroundWork).toBe(true)
+  const old = parseDigest('s', jsonl(user('go'), { type: 'system', subtype: 'turn_duration', pendingBackgroundAgentCount: 2 }, user('again'), asst('m1', [say('ok')])))
+  expect(old.hasBackgroundWork).toBe(false)
+  const peer = parseDigest('s', jsonl(user('ask them'), asst('m1', [use('t1', 'mcp__remote__send_message')]), result('t1', 'sent'), asst('m2', [say('Waiting.')])))
+  expect(peer.isAwaitingPeer).toBe(true)
+  expect(parseDigest('s', jsonl(user('go'), asst('m1', [use('t1', 'Bash')]))).isAwaitingPeer).toBe(false)
+})
+
+test('real user prompts exclude injected rows', async () => {
+  expect(isRealUserPrompt(user('typed'))).toBe(true)
+  expect(isRealUserPrompt(user('typed', { isMeta: true }))).toBe(false)
+  expect(isRealUserPrompt(user('<wake reason="x">hi</wake>', { textNotTyped: true }))).toBe(false)
+  expect(isRealUserPrompt(user('hello', { origin: { kind: 'peer' } }))).toBe(false)
+  expect(isRealUserPrompt(user('<command-name>/clear</command-name>'))).toBe(false)
+  expect(isRealUserPrompt(user('hi', { isSidechain: true }))).toBe(false)
+})
+
+test('conversation keeps typed text and joined replies, drops injected rows', async () => {
+  const conv = parseConversation(jsonl(
+    { type: 'ai-title', aiTitle: 't' },
+    user('<local-command-caveat>Caveat</local-command-caveat>', { isMeta: true }),
+    user('<command-name>/model</command-name>'),
+    user('<local-command-stdout>done</local-command-stdout>'),
+    user([{ type: 'image', source: {} }, say('look <system-reminder>hidden</system-reminder> here')]),
+    user('<system-reminder>only a reminder</system-reminder>'),
+    user('<task-notification>bg done</task-notification>'),
+    asst('m1', [{ type: 'thinking', thinking: '' }]),
+    asst('m1', [say('first')]),
+    asst('m1', [use('t1', 'Read')]),
+    result('t1', 'body'),
+    asst('m1', [say('second')]),
+    asst('m2', [say('   ')]),
+    asst('m3', [use('q1', 'AskUserQuestion', askInput)]),
+    result('q1', 'x', { toolUseResult: { answers: { 'Which color?': 'Teal please' } } }),
+    user([say('[Request interrupted by user]')]),
+    user('skill body', { isMeta: true }),
+    asst('side', [say('sidechain')], { isSidechain: true }),
+    user('thanks'),
+  ))
+  expect(conv.map((m) => [m.role, m.text])).toEqual([
+    ['user', 'look  here'],
+    ['assistant', 'first\n\nsecond'],
+    ['assistant', ''],
+    ['user', 'thanks'],
+  ])
+  expect(conv[2]?.question?.answers).toEqual(['Teal please'])
+  expect(conv[2]?.question?.isAnswered).toBe(true)
+})
+
+test('parseLive', async () => {
+  expect(parseLive(JSON.stringify({ sessionId: 'abc', status: 'waiting', waitingFor: 'approve', name: 'n', cwd: '/w', updatedAt: 5, statusUpdatedAt: 9, pid: 1 })))
+    .toEqual({ sessionId: 'abc', status: 'waiting', waitingFor: 'approve', name: 'n', cwd: '/w', updatedAt: 9 })
+  expect(parseLive(JSON.stringify({ sessionId: 'abc', status: 'idle' }))).toEqual({ sessionId: 'abc', status: 'idle', updatedAt: 0 })
+  expect(parseLive(JSON.stringify({ status: 'busy' }))).toBeUndefined()
+  expect(parseLive(JSON.stringify({ sessionId: 'abc', status: 'sleeping' }))).toBeUndefined()
+  expect(parseLive('{oops')).toBeUndefined()
+})

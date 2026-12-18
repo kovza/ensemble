@@ -1,0 +1,8 @@
+{
+  "name": "ensemble",
+  "version": "0.1.0",
+  "description": "A live, read-only work board of your own Claude Code sessions, opened from a row above the prompt.",
+  "author": { "name": "harshajayawilal" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

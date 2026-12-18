@@ -1,0 +1,5 @@
+{
+  "name": "ensemble",
+  "owner": { "name": "harshajayawilal" },
+  "plugins": [{ "name": "ensemble", "source": "./" }]
+}

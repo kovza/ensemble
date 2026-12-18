@@ -1,0 +1,13 @@
+#!/bin/sh
+# Ensemble pre-commit hook: refuses a commit whose staged files hold a secret.
+# Turn it on once per clone:  git config core.hooksPath .githooks
+# Never bypass it with --no-verify (CLAUDE.md).
+root=$(git rev-parse --show-toplevel) || exit 1
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: Node is needed for the secret scan; nothing was committed." >&2
+  exit 1
+fi
+node "$root/scripts/scan-secrets.mjs" --staged || {
+  echo "pre-commit: remove the secret (and revoke it if it was real), then commit again." >&2
+  exit 1
+}
