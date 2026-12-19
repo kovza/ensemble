@@ -12,8 +12,8 @@ type E = ElementTable
 let FILL: string | undefined = '#8a7f7014' // tiles
 let CHIP: string | undefined = '#8a7f701f' // chip buttons, user bubbles, reply bar
 let HOVER: string | undefined = '#8a7f7029' // hover highlight
-let PINNED: string | undefined = '#d977571f' // a pinned tile: Claude's orange, faint
-const FILLS = { FILL, CHIP, HOVER, PINNED }
+let PANEL: string | undefined = '#8080801a' // the latest reply: a neutral gray block on the warm tile
+const FILLS = { FILL, CHIP, HOVER, PANEL }
 
 /** The terminal draws no Svg and no fills: it gets glyphs and plain rows. */
 let hasSvg = true
@@ -25,7 +25,7 @@ function useSurface(surface: RenderSurface) {
   FILL = hasFills ? FILLS.FILL : undefined
   CHIP = hasFills ? FILLS.CHIP : undefined
   HOVER = hasFills ? FILLS.HOVER : undefined
-  PINNED = hasFills ? FILLS.PINNED : undefined
+  PANEL = hasFills ? FILLS.PANEL : undefined
 }
 const GRAY = 'inactive'
 const ICON = '#8a8580'
@@ -169,7 +169,8 @@ const SHOW_ALL_AT = 5
 function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number, act: BoardActions) {
   const { Box, Text, Button } = E
   const s = STATUS[t.status]
-  const isLong = rowsOf(t.lastReply, width - 6) > SHOW_ALL_AT || t.lastReply.length > 400
+  // The reply panel's own padding takes two more columns where it shows.
+  const isLong = rowsOf(t.lastReply, width - (PANEL ? 8 : 6)) > SHOW_ALL_AT || t.lastReply.length > 400
   return (
     <Box
       key={`tile:${t.id}`}
@@ -177,7 +178,7 @@ function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number
       width={width}
       gap={1}
       padding={1}
-      backgroundColor={t.isPinned ? PINNED : FILL}
+      backgroundColor={FILL}
     >
       <Box flexDirection="row" alignItems="center" gap={1}>
         {t.source === 'cloud' ? icon(E, 'cloud', 'Cloud session') : icon(E, 'terminal', 'Claude Code')}
@@ -194,8 +195,8 @@ function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number
       </Button>
       {t.question ? drawQuestion(E, `q:${t.id}`, t.question) : null}
       {t.lastReply ? (
-        <Box flexDirection="column">
-          <Text color={GRAY} maxLines={isExpanded ? undefined : REPLY_LINES}>{t.lastReply}</Text>
+        <Box flexDirection="column" paddingX={PANEL ? 1 : 0} paddingY={PANEL ? 'xs' : 0} backgroundColor={PANEL}>
+          <Text maxLines={isExpanded ? undefined : REPLY_LINES}>{t.lastReply}</Text>
           {isLong ? (
             <Button key={`more:${t.id}`} plain label={isExpanded ? 'Show less' : 'Show all'} onPress={() => act.expand(t.id)}>
               <Text color={GRAY}>{isExpanded ? 'Show less' : 'Show all'}</Text>

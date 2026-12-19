@@ -116,26 +116,26 @@ function seedFeed(on: Parameters<TestBody>[1], digests: Digest[] = DIGESTS) {
   )
 }
 
-test('the reply reads in the secondary gray under a title in the main color', async ($, on) => {
+test('the latest reply sits on its own gray panel; the rest of the tile keeps its fill', async ($, on) => {
   seedFeed(on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /^Done\. The tests pass\.$/ }))?.props.color).toBe('inactive')
-  expect((await ui.find({ type: 'Text', text: /^Fix the login flow$/ }))?.props.color).toBeUndefined()
+  const panels = (await ui.findAll({ type: 'Box' })).filter(b => b.props.backgroundColor === '#8080801a')
+  expect(panels.length).toBe(2) // one per tile with a reply
+  expect((await ui.find({ type: 'Text', text: /^Done\. The tests pass\.$/ }))?.props.color).toBeUndefined()
   await ui.unmount()
 })
 
-test('a pinned tile shows it: a filled orange pin and a faint orange tile', async ($, on) => {
+test('a pinned tile shows a filled orange pin, and no tint on the tile', async ($, on) => {
   seedFeed(on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const tinted = async () => (await ui.findAll({ type: 'Box' })).filter(b => b.props.backgroundColor === '#d977571f').length
   const pins = async () => (await ui.findAll({ type: 'Svg' })).filter(b => b.props.alt === 'Pinned').length
-  expect(await tinted()).toBe(0)
+  const fills = async () => (await ui.findAll({ type: 'Box' })).map(b => b.props.backgroundColor).filter(Boolean).sort()
+  const before = await fills()
   expect(await pins()).toBe(0)
   await ui.press({ key: 'pin:login' })
-  expect(await tinted()).toBe(1)
   expect(await pins()).toBe(1)
+  expect(await fills()).toEqual(before)
   await ui.press({ key: 'pin:login' })
-  expect(await tinted()).toBe(0)
   await ui.unmount()
   // The terminal has no fills: the pin glyph turns orange.
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })

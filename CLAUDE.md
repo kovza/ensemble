@@ -72,9 +72,9 @@ is a standing instruction for this repo and overrides any default.
 
 - Match Claude's own UI: warm background, light tiles with no heavy border,
   light and dark mode. Text colors use theme keys, never hex. No theme key
-  names a surface, so fills are one warm gray at low opacity (`view.tsx`),
-  which reads on light and dark; a pinned tile alone is tinted Claude's orange
-  at low opacity. The terminal draws no fills.
+  names a surface, so fills are low-opacity colors (`view.tsx`), which read
+  on light and dark: a warm gray for tiles and chips, and a neutral gray panel
+  for the latest reply. The terminal draws no fills.
 - No Anthropic or Claude logos. Label it as the author's concept.
 - No help text or keyboard-shortcut lines on screen.
 

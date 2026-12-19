@@ -27,11 +27,11 @@ Each tile shows:
 - The source icon and name (the project folder)
 - The full session title
 - Status: Working, Needs you, Waiting on someone else, Done, or Failed
-- Claude's latest reply, in a lighter gray than the title. Long replies are
+- Claude's latest reply, on its own light gray panel. Long replies are
   clipped to about 7 lines, with a toggle to show all.
 - How long ago it last changed
-- A Pin control. A pinned tile has a filled orange pin and a faint orange tint
-  (in the terminal, an orange dot).
+- A Pin control. A pinned tile has a filled orange pin (in the terminal, an
+  orange dot).
 
 Tiles are ordered: pinned first, then Needs you, then newest activity.
 
