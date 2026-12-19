@@ -1,40 +1,37 @@
 // Drawing: the band above the prompt, the board, and a tile's conversation. Pure: what to draw comes
 // in as arguments, and presses call the actions handed in.
 import type { ElementTable, RenderSurface } from 'claude-code'
-import type { BoardState, ChatMessage, Question, Status, Tile } from '../types'
-import { ago, type Board } from './board'
+import type { BoardState, ChatMessage, Filters, Question, Status, Tile } from '../types'
+import { age, ago, type Board } from './board'
+import { redact } from './secrets.mjs'
+import { excerpt, linksOf, plainText, present, shortTitle, type LinkChip } from './text'
 
 type E = ElementTable
 
 // Colors. Text uses theme keys, which follow the person's light or dark theme.
-// No theme key names a surface, so the soft fills are a warm gray at low
-// opacity, which reads on either background. The terminal draws no fills.
-let FILL: string | undefined = '#8a7f7014' // tiles
+// No theme key names a surface, so the soft fills and borders are a warm gray at
+// low opacity, which reads on either background. The terminal draws no fills.
+let FILL: string | undefined = '#8a7f700f' // tiles
 let CHIP: string | undefined = '#8a7f701f' // chip buttons, user bubbles, reply bar
-let HOVER: string | undefined = '#8a7f7029' // hover highlight
-const FILLS = { FILL, CHIP, HOVER }
+let HOVER: string | undefined = '#8a7f701c' // hover highlight
+let EDGE: string | undefined = '#8a7f7033' // a tile's 1px border
+const FILLS = { FILL, CHIP, HOVER, EDGE }
 
-/** The terminal draws no Svg and no fills: it gets glyphs and plain rows. */
-let hasSvg = true
+/** The terminal draws no Svg, no fills and no hover: it gets glyphs, plain rows and its controls always shown. */
+let isGraphic = true
 
 /** Set up for the surface being drawn. */
 function useSurface(surface: RenderSurface) {
-  const hasFills = surface !== 'terminal'
-  hasSvg = hasFills
-  FILL = hasFills ? FILLS.FILL : undefined
-  CHIP = hasFills ? FILLS.CHIP : undefined
-  HOVER = hasFills ? FILLS.HOVER : undefined
+  isGraphic = surface !== 'terminal'
+  FILL = isGraphic ? FILLS.FILL : undefined
+  CHIP = isGraphic ? FILLS.CHIP : undefined
+  HOVER = isGraphic ? FILLS.HOVER : undefined
+  EDGE = isGraphic ? FILLS.EDGE : undefined
 }
 const GRAY = 'inactive'
 const ICON = '#8a8580'
-
-const STATUS: Record<Status, { label: string; color: string }> = {
-  'needs-you': { label: 'Needs you', color: 'warning' },
-  working: { label: 'Working', color: 'suggestion' },
-  waiting: { label: 'Waiting on someone else', color: GRAY },
-  done: { label: 'Done', color: 'success' },
-  failed: { label: 'Failed', color: 'error' },
-}
+/** The one accent: Needs you. */
+const ACCENT = 'warning'
 
 // 16px line icons, drawn on surfaces that have Svg; the terminal gets a glyph.
 const svg = (body: string, size = 14) =>
@@ -48,38 +45,49 @@ const ICONS = {
   eraser: svg('<path d="M9.5 2.5l4 4-6 6h-3l-2-2 7-8zM6 6l4 4M7.5 13.5h6"/>'),
   undo: svg('<path d="M3 6h6.5a3.5 3.5 0 0 1 0 7H6M5.5 3.5L3 6l2.5 2.5"/>'),
   pin: svg('<path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5"/>'),
-  pinned: svg('<path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5" fill="' + ICON + '"/>'),
+  pinned: `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="#d97757" stroke="#d97757" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5"/></svg>`,
+  hide: svg('<path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4z"/><path d="M3 13L13 3"/>'),
   board: svg('<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>'),
   back: svg('<path d="M10 3.5L5.5 8l4.5 4.5"/>'),
   close: svg('<path d="M4 4l8 8M12 4l-8 8"/>'),
+  more: svg('<circle cx="3.5" cy="8" r="0.6"/><circle cx="8" cy="8" r="0.6"/><circle cx="12.5" cy="8" r="0.6"/>'),
+  right: svg('<path d="M6 3.5L10.5 8 6 12.5"/>'),
+  down: svg('<path d="M3.5 6L8 10.5 12.5 6"/>'),
+  present: svg('<rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M8 11.5v2.5M5.5 14h5"/>'),
+  // A working session's dot, breathing.
+  dot: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3" fill="#6a9bd8"><animate attributeName="opacity" values="1;0.25;1" dur="1.6s" repeatCount="indefinite"/></circle></svg>',
 } as const
 const GLYPH: Record<keyof typeof ICONS, string> = {
   terminal: '›', cloud: '☁', refresh: '↻', pause: '‖', play: '▸', eraser: '⌫', undo: '↶', pin: '○', pinned: '●',
-  board: '▦', back: '‹', close: '×',
+  hide: '×', board: '▦', back: '‹', close: '×', more: '…', right: '▸', down: '▾', present: '▭', dot: '•',
 }
 
-function icon(E: E, name: keyof typeof ICONS, alt: string) {
+function icon(E: E, name: keyof typeof ICONS, alt: string, size = 14) {
   const { Text } = E
-  if (hasSvg && 'Svg' in E) {
+  if (isGraphic && 'Svg' in E) {
     const { Svg } = E
-    return <Svg source={ICONS[name]} alt={alt} width={14} height={14} />
+    return <Svg source={ICONS[name]} alt={alt} width={size} height={size} />
   }
-  return <Text color={GRAY}>{GLYPH[name]}</Text>
+  return <Text color={name === 'dot' ? 'suggestion' : name === 'pinned' ? ACCENT : GRAY}>{GLYPH[name]}</Text>
 }
 
 export type BoardActions = {
   open: (id: string) => void
   pin: (id: string) => void
-  expand: (id: string) => void
+  hide: (id: string) => void
   refresh: () => void
+  /** Pause updates, or resume them. */
   freeze: () => void
+  /** Hide all done. */
   clear: () => void
   undo: () => void
+  /** Change what the board is narrowed to, which lanes are open, the menu, presentation mode. */
+  filter: (change: Partial<Filters>) => void
   /** Close the conversation beside the board. */
   close: () => void
 }
 
-type Chip = { key: string; icon: keyof typeof ICONS; word: string; onPress: () => void; isOff?: boolean }
+type Chip = { key: string; icon?: keyof typeof ICONS; word: string; onPress: () => void; isOff?: boolean; isOn?: boolean; color?: string }
 
 function chip(E: E, c: Chip) {
   const { Box, Text, Button } = E
@@ -90,11 +98,11 @@ function chip(E: E, c: Chip) {
       alignItems="center"
       gap={1}
       paddingX={1}
-      backgroundColor={CHIP}
+      backgroundColor={c.isOn ? HOVER && '#8a7f7038' : CHIP}
       hover={c.isOff || !HOVER ? undefined : { backgroundColor: HOVER }}
     >
-      {icon(E, c.icon, '')}
-      <Text color={c.isOff ? GRAY : undefined} dimColor={c.isOff}>{c.word}</Text>
+      {c.icon ? icon(E, c.icon, '') : null}
+      <Text color={c.isOff ? GRAY : c.color} dimColor={c.isOff} weight={c.isOn ? 'semibold' : undefined}>{c.word}</Text>
     </Box>
   )
   // A grayed-out chip is drawn, not pressable.
@@ -104,7 +112,7 @@ function chip(E: E, c: Chip) {
 const letter = (i: number) => String.fromCharCode(65 + i)
 
 /** A question's options as plain rows: a letter, the label, a check on hover or pick. Inert for now. */
-export function drawQuestion(E: E, key: string, q: Question) {
+export function drawQuestion(E: E, key: string, q: Question, mask: (s: string) => string = s => s) {
   const { Box, Text } = E
   const picked = (label: string) => q.answers.includes(label)
 
@@ -113,10 +121,10 @@ export function drawQuestion(E: E, key: string, q: Question) {
     const typed = q.answers.filter(a => !q.options.some(o => o.label === a))
     return (
       <Box flexDirection="column">
-        <Text color={GRAY}>{q.question}</Text>
+        <Text color={GRAY}>{mask(q.question)}</Text>
         {[...shown, ...typed].map((label, i) => (
           <Box key={`${key}:a${i}`} flexDirection="row" gap={1} paddingX={1}>
-            <Text>{label}</Text>
+            <Text>{mask(label)}</Text>
             <Text color={GRAY}>✓</Text>
           </Box>
         ))}
@@ -126,7 +134,7 @@ export function drawQuestion(E: E, key: string, q: Question) {
   return (
     <Box flexDirection="column">
       <Box flexDirection="row" justifyContent="space-between" gap={1}>
-        <Text>{q.question}</Text>
+        <Text>{mask(q.question)}</Text>
         <Text color={GRAY} size="caption">Coming later</Text>
       </Box>
       {q.options.map((o, i) => (
@@ -139,66 +147,105 @@ export function drawQuestion(E: E, key: string, q: Question) {
         >
           <Text color={GRAY}>{letter(i)}</Text>
           <Box flexGrow={1} flexDirection="row" gap={1}>
-            <Text>{o.label}</Text>
+            <Text>{mask(o.label)}</Text>
             {o.isRecommended ? <Text color={GRAY} size="caption">Recommended</Text> : null}
           </Box>
-          <Box display="none" hover={{ display: 'flex' }}>
-            <Text color={GRAY}>✓</Text>
-          </Box>
+          {isGraphic ? (
+            <Box display="none" hover={{ display: 'flex' }}>
+              <Text color={GRAY}>✓</Text>
+            </Box>
+          ) : null}
         </Box>
       ))}
     </Box>
   )
 }
 
-/** Rough count of the rows a text takes at a width, to decide on "Show all". */
-function rowsOf(text: string, width: number): number {
-  const w = Math.max(10, width)
-  return text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / w)), 0)
+/** How a status reads on a tile: a word and its color. Only Needs you carries the accent. */
+function statusWord(t: Tile): { word: string; color: string } {
+  const words: Record<Status, { word: string; color: string }> = {
+    'needs-you': { word: 'Needs you', color: ACCENT },
+    working: { word: 'Working', color: GRAY },
+    waiting: { word: 'Waiting on someone else', color: GRAY },
+    done: { word: 'Done', color: GRAY },
+    failed: { word: 'Failed', color: 'error' },
+  }
+  return t.status === 'failed' && t.isInterrupted ? { word: 'Stopped', color: GRAY } : words[t.status]
 }
 
-const REPLY_LINES = 7
-/** Offer "Show all" a little early: proportional text can wrap more than the estimate. */
-const SHOW_ALL_AT = 5
+/** Rows a tile takes, the same for every tile: its header, a title, two lines of reply, the link chips. */
+const TILE_ROWS = 5
 
-function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number, act: BoardActions) {
+/** What a tile says under its title: the question it waits on, or the end of the reply, where an ask usually is. */
+function bodyOf(t: Tile): string {
+  if (t.question && !t.question.isAnswered) {
+    const n = t.question.options.length
+    return `${plainText(t.question.question)}${n ? ` · ${n} options` : ''}`
+  }
+  return excerpt(t.lastReply)
+}
+
+function drawTile(E: E, t: Tile, width: number, v: BoardView, act: BoardActions, presentMask: (s: string) => string) {
+  const now = v.now
+  // Stripping markdown can join a secret the masker saw split (`key = \`value\``): mask it again.
+  const mask = (s: string) => presentMask(redact(s))
   const { Box, Text, Button } = E
-  const s = STATUS[t.status]
-  const isLong = rowsOf(t.lastReply, width - 6) > SHOW_ALL_AT || t.lastReply.length > 400
+  const s = statusWord(t)
+  const scope = `tile:${t.id}`
+  const title = mask(shortTitle(t.title) || 'Untitled session')
+  const body = mask(bodyOf(t))
+  // Presenting, only a pull request, issue or commit keeps its chip: any other host may name someone.
+  const links: LinkChip[] = linksOf(t.lastReply).filter(l => !v.filters.isPresenting || l.kind !== 'link')
+  const needs = t.status === 'needs-you'
+  // On the terminal there is no hover: the controls are always there.
+  const reveal = (always: boolean) =>
+    isGraphic && !always ? { display: 'none' as const, hover: { display: 'flex' as const, scope } } : {}
   return (
     <Box
       key={`tile:${t.id}`}
-      flexDirection="column"
       width={width}
-      gap={1}
-      padding={1}
+      position="relative"
       backgroundColor={FILL}
+      borderStyle={isGraphic ? 'round' : undefined}
+      borderColor={isGraphic ? (needs ? ACCENT : EDGE) : undefined}
+      hover={HOVER ? { backgroundColor: HOVER, scope } : undefined}
     >
-      <Box flexDirection="row" alignItems="center" gap={1}>
-        {t.source === 'cloud' ? icon(E, 'cloud', 'Cloud session') : icon(E, 'terminal', 'Claude Code')}
-        <Box flexGrow={1}>
-          <Text color={GRAY} wrap="truncate-end">{t.sourceName}</Text>
-        </Box>
-        <Text color={s.color}>{s.label}</Text>
-        <Button key={`pin:${t.id}`} plain label={t.isPinned ? 'Unpin' : 'Pin'} onPress={() => act.pin(t.id)}>
-          {icon(E, t.isPinned ? 'pinned' : 'pin', t.isPinned ? 'Pinned' : 'Pin')}
-        </Button>
-      </Box>
-      <Button key={`open:${t.id}`} plain label={t.title} onPress={() => act.open(t.id)}>
-        <Text weight="semibold">{t.title}</Text>
-      </Button>
-      {t.question ? drawQuestion(E, `q:${t.id}`, t.question) : null}
-      {t.lastReply ? (
-        <Box flexDirection="column">
-          <Text maxLines={isExpanded ? undefined : REPLY_LINES}>{t.lastReply}</Text>
-          {isLong ? (
-            <Button key={`more:${t.id}`} plain label={isExpanded ? 'Show less' : 'Show all'} onPress={() => act.expand(t.id)}>
-              <Text color={GRAY}>{isExpanded ? 'Show less' : 'Show all'}</Text>
-            </Button>
+      <Button key={`open:${t.id}`} plain label={title} onPress={() => act.open(t.id)}>
+        <Box flexDirection="column" height={TILE_ROWS} overflow="hidden" paddingX={1} width={width - (isGraphic ? 2 : 0)}>
+          <Box flexDirection="row" alignItems="center" gap={1} paddingRight={6}>
+            {t.status === 'working' ? icon(E, 'dot', 'Working', 8) : t.source === 'cloud' ? icon(E, 'cloud', 'Cloud session') : icon(E, 'terminal', 'Claude Code')}
+            <Box flexShrink={1}>
+              <Text color={GRAY} wrap="truncate-end">{mask(t.sourceName)}</Text>
+            </Box>
+            <Text color={GRAY}>·</Text>
+            <Text color={s.color} weight={needs ? 'semibold' : undefined}>{s.word}</Text>
+            <Text color={GRAY}>· {age(t.changedAt, now)}</Text>
+          </Box>
+          <Text weight="semibold" wrap="truncate-end">{title}</Text>
+          {body ? <Text color={needs ? undefined : GRAY} maxLines={2}>{body}</Text> : null}
+          {links.length ? (
+            <Box flexDirection="row" gap={1}>
+              {links.map((l, i) => (
+                <Box key={`link:${t.id}:${i}`} paddingX={1} backgroundColor={CHIP}>
+                  <Text color={GRAY} size="caption">{mask(l.label)}</Text>
+                </Box>
+              ))}
+            </Box>
           ) : null}
         </Box>
-      ) : null}
-      <Text color={GRAY} size="caption">{ago(t.changedAt, now)}</Text>
+      </Button>
+      <Box position="absolute" top={0} right={1} flexDirection="row" gap={1}>
+        <Box {...reveal(t.isPinned)}>
+          <Button key={`pin:${t.id}`} plain label={t.isPinned ? 'Unpin' : 'Pin'} onPress={() => act.pin(t.id)}>
+            {icon(E, t.isPinned ? 'pinned' : 'pin', t.isPinned ? 'Pinned' : 'Pin', 16)}
+          </Button>
+        </Box>
+        <Box {...reveal(false)}>
+          <Button key={`hide:${t.id}`} plain label="Hide" onPress={() => act.hide(t.id)}>
+            {icon(E, 'hide', 'Hide', 16)}
+          </Button>
+        </Box>
+      </Box>
     </Box>
   )
 }
@@ -206,7 +253,9 @@ function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number
 export type BoardView = {
   board: Board
   state: BoardState
-  expanded: string[]
+  filters: Filters
+  /** Every session's source name, unfiltered: presentation mode's stand-ins. */
+  names: string[]
   now: number
   readAt: number
   columns: number
@@ -214,39 +263,125 @@ export type BoardView = {
 
 const GAP = 2
 const MIN_TILE = 34
+const MAX_COLUMNS = 3
+
+/** Presentation mode: each folder or repo name gets a stand-in, Project A, B and so on. */
+function maskerOf(v: BoardView): (s: string) => string {
+  if (!v.filters.isPresenting) return s => s
+  // From every session, not only those the filters leave, so a stand-in never changes or misses one.
+  const names = [...new Set(v.names)]
+    .filter(n => n && n !== 'Cloud' && n !== 'Claude Code')
+    .sort()
+  const aliases = new Map(names.map((n, i) => [n, `Project ${i < 26 ? letter(i) : i + 1}`]))
+  return s => present(s, aliases)
+}
+
+function grid(E: E, key: string, tiles: Tile[], v: BoardView, act: BoardActions, mask: (s: string) => string) {
+  const { Box } = E
+  // One column of rows when narrow; two or three when the pane is wide.
+  const cols = Math.min(MAX_COLUMNS, Math.max(1, Math.floor((v.columns + GAP) / (MIN_TILE + GAP))))
+  const width = Math.floor((v.columns - GAP * (cols - 1)) / cols)
+  return (
+    <Box key={key} flexDirection="row" flexWrap="wrap" columnGap={GAP} rowGap={1}>
+      {tiles.map(t => drawTile(E, t, width, v, act, mask))}
+    </Box>
+  )
+}
+
+function lane(E: E, key: string, word: string, color: string, tiles: Tile[], v: BoardView, act: BoardActions, mask: (s: string) => string) {
+  const { Box, Text } = E
+  if (!tiles.length) return null
+  return (
+    <Box key={key} flexDirection="column" gap={1}>
+      <Text color={color} size="caption" weight="semibold">{word} · {tiles.length}</Text>
+      {grid(E, `${key}:grid`, tiles, v, act, mask)}
+    </Box>
+  )
+}
 
 function drawBoard(E: E, v: BoardView, act: BoardActions) {
-  const { Box, Text } = E
-  const { tiles, pinned, newCount } = v.board
-  const cols = Math.max(1, Math.floor((v.columns + GAP) / (MIN_TILE + GAP)))
-  const width = Math.floor((v.columns - GAP * (cols - 1)) / cols)
+  const { Box, Text, Button, Input } = E
+  const { board, filters: f } = v
+  const mask = maskerOf(v)
   const frozen = v.state.frozen !== undefined
   const undo = v.state.undo && v.now - v.state.undo.at < 60_000 ? v.state.undo : undefined
+  const { needYou, working, done } = board.counts
+  const allDone = [...board.done, ...board.older]
 
-  const chips: Chip[] = [
-    { key: 'refresh', icon: 'refresh', word: 'Refresh', onPress: act.refresh },
-    frozen
-      ? { key: 'freeze', icon: 'play', word: `Frozen · ${newCount} new`, onPress: act.freeze }
-      : { key: 'freeze', icon: 'pause', word: 'Freeze', onPress: act.freeze },
-    { key: 'clear', icon: 'eraser', word: 'Clear board', onPress: act.clear, isOff: tiles.length === pinned },
+  // The status line: each count narrows the board to its lane, and lets go when pressed again.
+  const count = (key: Filters['status'], n: number, word: string, color?: string): Chip => ({
+    key: `count:${key}`, word: `${n} ${word}`, color, isOn: f.status === key,
+    onPress: () => act.filter({ status: f.status === key ? '' : key }),
+  })
+  const counts = [
+    count('needs-you', needYou, needYou === 1 ? 'needs you' : 'need you', needYou ? ACCENT : undefined),
+    count('working', working, 'working'),
+    count('done', done, 'done'),
   ]
-  if (undo) chips.push({ key: 'undo', icon: 'undo', word: 'Undo', onPress: act.undo })
+  const where = !v.readAt ? 'Reading your sessions'
+    : frozen ? `Paused${board.newCount ? ` · ${board.newCount} new` : ''}` : `Updated ${ago(v.readAt, v.now)}`
 
-  const count = [
-    `${tiles.length} on your board`,
-    pinned > 0 ? `${pinned} pinned` : '',
-    v.readAt ? `Updated ${ago(v.readAt, v.now)}` : 'Reading your sessions',
-  ].filter(Boolean).join(' · ')
+  const source = (key: Filters['source'], word: string): Chip => ({
+    key: `source:${key || 'all'}`, word, isOn: f.source === key, onPress: () => act.filter({ source: key }),
+  })
+  const menu: Chip[] = [
+    frozen
+      ? { key: 'freeze', icon: 'play', word: 'Resume updates', onPress: act.freeze }
+      : { key: 'freeze', icon: 'pause', word: 'Pause updates', onPress: act.freeze },
+    { key: 'clear', icon: 'eraser', word: 'Hide all done', onPress: act.clear, isOff: allDone.every(t => t.isPinned) },
+    { key: 'undo', icon: 'undo', word: 'Undo', onPress: act.undo, isOff: !undo },
+    { key: 'present', icon: 'present', word: f.isPresenting ? 'Stop presenting' : 'Presentation mode', onPress: () => act.filter({ isPresenting: !f.isPresenting }) },
+  ]
+  const isEmpty = v.readAt > 0 && board.tiles.length === 0 && !board.done.length && !board.older.length
 
   return (
     <Box flexDirection="column" gap={1}>
-      <Box flexDirection="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" gap={1}>
-        <Text color={GRAY}>{count}</Text>
-        <Box flexDirection="row" gap={1}>{chips.map(c => chip(E, c))}</Box>
+      <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
+        <Text size="title" weight="semibold">Ensemble</Text>
+        <Box flexDirection="row" gap={1}>
+          {chip(E, { key: 'refresh', icon: 'refresh', word: 'Refresh', onPress: act.refresh })}
+          {chip(E, { key: 'menu', icon: 'more', word: 'More', isOn: f.isMenuOpen, onPress: () => act.filter({ isMenuOpen: !f.isMenuOpen }) })}
+        </Box>
       </Box>
-      <Box flexDirection="row" flexWrap="wrap" columnGap={GAP} rowGap={1}>
-        {tiles.map(t => drawTile(E, t, width, v.expanded.includes(t.id), v.now, act))}
+      {f.isMenuOpen ? <Box flexDirection="row" flexWrap="wrap" gap={1} justifyContent="flex-end">{menu.map(c => chip(E, c))}</Box> : null}
+      <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap={1}>
+        {counts.map(c => chip(E, c))}
+        <Text color={GRAY} size="caption">{where}</Text>
       </Box>
+      <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap={1}>
+        <Box flexGrow={1} minWidth={20}>
+          <Input key="search" placeholder="Search" value={f.query} onInput={q => act.filter({ query: q })} onSubmit={q => act.filter({ query: q })} />
+        </Box>
+        {chip(E, source('', 'All'))}
+        {chip(E, source('local', 'Local'))}
+        {chip(E, source('cloud', 'Cloud'))}
+      </Box>
+      {lane(E, 'lane:needs', 'Needs you', ACCENT, board.needYou, v, act, mask)}
+      {lane(E, 'lane:working', 'Working', GRAY, board.working, v, act, mask)}
+      {board.counts.done && (f.status === '' || f.status === 'done') ? (
+        <Box flexDirection="column" gap={1}>
+          <Button key="lane:done" plain label={`Done · ${board.counts.done}`} onPress={() => act.filter({ showDone: !f.showDone })}>
+            <Box flexDirection="row" alignItems="center" gap={1}>
+              {icon(E, f.showDone || f.status === 'done' ? 'down' : 'right', '')}
+              <Text color={GRAY} size="caption" weight="semibold">Done · {board.counts.done}</Text>
+            </Box>
+          </Button>
+          {f.showDone || f.status === 'done' ? grid(E, 'lane:done:grid', [...board.done, ...(f.showOlder ? board.older : [])], v, act, mask) : null}
+          {(f.showDone || f.status === 'done') && board.older.length
+            ? chip(E, { key: 'older', word: f.showOlder ? 'Hide older' : `Show ${board.older.length} older`, onPress: () => act.filter({ showOlder: !f.showOlder }) })
+            : null}
+        </Box>
+      ) : null}
+      {isEmpty ? <Text color={GRAY}>{f.query || f.source || f.status ? 'Nothing matches' : 'Nothing on your board'}</Text> : null}
+      {board.hiddenTrivial > 0 || f.showTrivial ? (
+        <Box flexDirection="row">
+          {chip(E, {
+            key: 'trivial',
+            word: f.showTrivial ? 'Hide short sessions' : `Show ${board.hiddenTrivial} hidden`,
+            onPress: () => act.filter({ showTrivial: !f.showTrivial }),
+          })}
+        </Box>
+      ) : null}
       <Text color={GRAY} size="caption">Ensemble · a concept by kovza</Text>
     </Box>
   )
@@ -258,7 +393,7 @@ const MAX_MESSAGES = 400
 /** A conversation to draw; `state` says it is still loading or could not be read. */
 export type Chat = { title: string; messages: ChatMessage[]; isCut: boolean; state?: 'loading' | 'failed' }
 
-function drawConversation(E: E, chat: Chat, columns: number, isBeside: boolean, act: BoardActions) {
+function drawConversation(E: E, chat: Chat, columns: number, isBeside: boolean, act: BoardActions, mask: (s: string) => string) {
   const { Box, Text, Markdown } = E
   const { messages, isCut } = chat
   const shown = messages.slice(-MAX_MESSAGES)
@@ -271,7 +406,7 @@ function drawConversation(E: E, chat: Chat, columns: number, isBeside: boolean, 
       <Box flexDirection="row" alignItems="center" gap={1}>
         {isBeside ? null : chip(E, leave)}
         <Box flexGrow={1}>
-          <Text weight="semibold">{chat.title}</Text>
+          <Text weight="semibold">{mask(shortTitle(chat.title) || chat.title)}</Text>
         </Box>
         {isBeside ? chip(E, leave) : null}
       </Box>
@@ -283,13 +418,13 @@ function drawConversation(E: E, chat: Chat, columns: number, isBeside: boolean, 
         m.role === 'user' ? (
           <Box key={`m${i}`} flexDirection="row" justifyContent="flex-end" paddingLeft={Math.floor(columns / 5)}>
             <Box backgroundColor={CHIP} paddingX={1}>
-              <Text>{m.text}</Text>
+              <Text>{mask(m.text)}</Text>
             </Box>
           </Box>
         ) : (
           <Box key={`m${i}`} flexDirection="column" gap={1}>
-            {m.text ? <Markdown text={m.text} /> : null}
-            {m.question ? drawQuestion(E, `cq:${i}`, m.question) : null}
+            {m.text ? <Markdown text={mask(m.text)} /> : null}
+            {m.question ? drawQuestion(E, `cq:${i}`, m.question, mask) : null}
           </Box>
         ),
       )}
@@ -312,29 +447,33 @@ export function drawScreen(E: E, surface: RenderSurface, v: BoardView, act: Boar
   useSurface(surface)
   const { Box } = E
   if (!chat) return drawBoard(E, v, act)
-  if (v.columns < SPLIT_AT) return drawConversation(E, chat, v.columns, false, act)
+  const mask = maskerOf(v)
+  if (v.columns < SPLIT_AT) return drawConversation(E, chat, v.columns, false, act, mask)
   const side = Math.min(80, Math.max(44, Math.floor(v.columns * 0.4)))
   const left = v.columns - side - GAP
   return (
     <Box flexDirection="row" columnGap={GAP} alignItems="flex-start">
       <Box width={left}>{drawBoard(E, { ...v, columns: left }, act)}</Box>
-      {drawConversation(E, chat, side, true, act)}
+      {drawConversation(E, chat, side, true, act, mask)}
     </Box>
   )
 }
 
-export type BandView = { shown: number; needYou: number; readAt: number }
+export type BandView = { needYou: number; working: number; readAt: number }
 
-/** The row above the prompt: what is on the board, and the way in. */
+/** The row above the prompt: what needs the person and what runs, and the way in. */
 export function drawBand(E: E, surface: RenderSurface, v: BandView, openBoard: () => void) {
   useSurface(surface)
   const { Box, Text } = E
+  const quiet = v.needYou === 0 && v.working === 0
   return (
     <Box flexDirection="row" alignItems="center" gap={1}>
       <Text weight="semibold">Ensemble</Text>
       <Box flexShrink={1} flexDirection="row" gap={1}>
-        <Text color={GRAY} wrap="truncate-end">· {v.readAt ? `${v.shown} on your board` : 'Reading your sessions'}</Text>
-        {v.needYou > 0 ? <Text color="warning" wrap="truncate-end">· {v.needYou} {v.needYou === 1 ? 'needs' : 'need'} you</Text> : null}
+        {!v.readAt ? <Text color={GRAY} wrap="truncate-end">· Reading your sessions</Text> : null}
+        {v.readAt && v.needYou > 0 ? <Text color={ACCENT} wrap="truncate-end">· {v.needYou} {v.needYou === 1 ? 'needs' : 'need'} you</Text> : null}
+        {v.readAt && v.working > 0 ? <Text color={GRAY} wrap="truncate-end">· {v.working} working</Text> : null}
+        {v.readAt && quiet ? <Text color={GRAY} wrap="truncate-end">· All quiet</Text> : null}
       </Box>
       {chip(E, { key: 'open-board', icon: 'board', word: 'Open board', onPress: openBoard })}
     </Box>

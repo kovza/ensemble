@@ -65,7 +65,7 @@ test('only the masked name of a session folder is kept, never its path', async (
   const fake = { session: { redact: async (text: string) => text } } as unknown as EngineInterface
   const d: Digest = {
     id: 's1', title: 'T', titleFrom: 'prompt', cwd: '/home/someone/work/demo-app', lastReply: '', lastActivityMs: 0,
-    pending: 'none', endedWith: 'reply', hasBackgroundWork: false, isAwaitingPeer: false,
+    pending: 'none', endedWith: 'reply', hasBackgroundWork: false, isAwaitingPeer: false, asksYou: false, isTrivial: false,
   }
   expect((await cleanDigest(fake, d)).cwd).toBe('demo-app')
   const leaky = { ...d, cwd: '/home/someone/' + 'tok' + 'en=abc123def456ghi' }

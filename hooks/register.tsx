@@ -3,7 +3,7 @@
 // full-window board pane and /ensemble.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
-import type { BoardState, ChatMessage, Digest } from '../types'
+import type { BoardState, ChatMessage, Digest, Filters } from '../types'
 import * as rules from './board'
 import { readCloudConversation } from './cloud'
 import { cleanMessages, readConversation, readFeed } from './sources'
@@ -17,17 +17,26 @@ const EVERY_MS = 3000
 const STALE_MS = 15_000
 const STORE_KEY = 'board'
 
-const feed = atom({ plugin: 'ensemble', key: 'feed' } as const, { digests: [], live: [], readAt: 0 }, { shape: 'feed-1' })
+// feed-2: digests carry asksYou and isTrivial; a feed read by an older version is read again.
+const feed = atom({ plugin: 'ensemble', key: 'feed' } as const, { digests: [], live: [], readAt: 0 }, { shape: 'feed-2' })
 const board = atom({ plugin: 'ensemble', key: 'board' } as const, rules.EMPTY_BOARD, { shape: 'board-1' })
 const openId = atom({ plugin: 'ensemble', key: 'openId' } as const, '')
-const expanded = atom({ plugin: 'ensemble', key: 'expanded' } as const, [] as string[])
 const loaded = atom({ plugin: 'ensemble', key: 'loaded' } as const, 0)
+const filters = atom({ plugin: 'ensemble', key: 'filters' } as const, rules.NO_FILTERS, { shape: 'filters-1' })
 
 // Module variables start over on a reload; that is fine for these.
 let isReading = false
 let lastSig = ''
 /** The store's version this session's board last matched. */
 let storeVersion = -1
+/**
+ * The session the board is drawn in: its transcript's name, left off its own board.
+ * Asked each time, since /clear starts a new session under the same module.
+ */
+async function selfOf($: $): Promise<string | undefined> {
+  const name = (await $.session.info()).transcriptPath.replace(/\\/g, '/').split('/').pop() ?? ''
+  return name.endsWith('.jsonl') ? name.slice(0, -'.jsonl'.length) || undefined : undefined
+}
 
 /** Take the board from the store when another session changed it. */
 async function syncBoard($: $) {
@@ -95,9 +104,22 @@ function quietly(work: Promise<unknown>) {
   work.catch(() => undefined)
 }
 
+/** The board as the person sees it now, with their filters. */
+async function boardNow($: $, withFilters = true): Promise<rules.Board> {
+  const [state, f, narrow] = await Promise.all([read($, board), read($, feed), read($, filters)])
+  const options = { selfId: await selfOf($), filters: withFilters ? { ...rules.NO_FILTERS, ...narrow } : rules.NO_FILTERS }
+  return rules.compose(rules.asBoard(state), f.digests, f.live, await $.clock.now(), options)
+}
+
+/**
+ * Every item on the board now, whatever the person narrowed it to: Done ones
+ * whether or not their lane is open, and short sessions left off by default.
+ */
 async function shownIds($: $): Promise<string[]> {
   const [state, f] = await Promise.all([read($, board), read($, feed)])
-  return rules.compose(state, f.digests, f.live, await $.clock.now()).tiles.map(t => t.id)
+  const options = { selfId: await selfOf($), filters: { ...rules.NO_FILTERS, showTrivial: true } }
+  const b = rules.compose(rules.asBoard(state), f.digests, f.live, await $.clock.now(), options)
+  return [...b.needYou, ...b.working, ...b.done, ...b.older].map(t => t.id)
 }
 
 function actions($: $): BoardActions {
@@ -105,12 +127,16 @@ function actions($: $): BoardActions {
     open: id => quietly(update($, openId, now => (now === id ? '' : id))),
     close: () => quietly(update($, openId, () => '')),
     pin: id => quietly(change($, s => rules.togglePin(s, id))),
-    expand: id =>
-      quietly(update($, expanded, list => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]))),
+    hide: id =>
+      quietly((async () => {
+        if ((await read($, openId)) === id) await update($, openId, () => '')
+        await change($, (s, now) => rules.hide(s, id, now))
+      })()),
+    filter: (patch: Partial<Filters>) => quietly(update($, filters, f => ({ ...rules.NO_FILTERS, ...f, ...patch }))),
     refresh: () =>
       quietly((async () => {
-        const f = await read($, feed)
-        const latest = [...f.digests].sort((a, b) => b.lastActivityMs - a.lastActivityMs).map(d => d.id)
+        const [f, me] = await Promise.all([read($, feed), selfOf($)])
+        const latest = [...f.digests].filter(d => d.id !== me).sort((a, b) => b.lastActivityMs - a.lastActivityMs).map(d => d.id)
         await change($, (s, now) => rules.refresh(s, latest, now))
       })()),
     freeze: () =>
@@ -118,9 +144,11 @@ function actions($: $): BoardActions {
         const ids = await shownIds($)
         await change($, (s, now) => rules.toggleFreeze(s, ids, now))
       })()),
+    // Hide all done: every Done item listed, its lane open or not.
     clear: () =>
       quietly((async () => {
-        const ids = await shownIds($)
+        const b = await boardNow($)
+        const ids = [...b.done, ...b.older].map(t => t.id)
         await change($, (s, now) => rules.clear(s, ids, now))
       })()),
     undo: () => quietly(change($, s => rules.undo(s))),
@@ -187,33 +215,34 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
     const E = $.ui.resolve(e)
-    const [f, state] = await Promise.all([read($, feed), read($, board)])
-    const { tiles } = rules.compose(rules.asBoard(state), f.digests, f.live, await $.clock.now())
-    return drawBand(E, e.surface, bandOf(tiles, f.readAt), () => quietly(openBoard($)))
+    const f = await read($, feed)
+    // The band counts the whole board, whatever the person narrowed it to.
+    return drawBand(E, e.surface, bandOf(await boardNow($, false), f.readAt), () => quietly(openBoard($)))
   })
 
   on('ui.render', { component: 'Pane', requestId: BOARD_PANE }, async ($, e) => {
     const E = $.ui.resolve(e)
-    const [f, state, open, id] = await Promise.all([read($, feed), read($, board), read($, expanded), read($, openId)])
+    const [f, state, narrow, id] = await Promise.all([read($, feed), read($, board), read($, filters), read($, openId)])
     await read($, loaded) // redraw when a cloud conversation lands
     const now = await $.clock.now()
     const view = {
-      board: rules.compose(rules.asBoard(state), f.digests, f.live, now),
+      board: await boardNow($),
       state: rules.asBoard(state),
-      expanded: open,
+      filters: { ...rules.NO_FILTERS, ...narrow },
+      names: f.digests.map(d => rules.sourceNameOf(d, f.live.find(l => l.sessionId === d.id))),
       now,
       readAt: f.readAt,
       columns: e.props.bodyColumns ?? e.viewport?.columns ?? 80,
     }
     // Minimized to a small widget on the desktop app: the summary, not the grid.
-    if (e.props.placement === 'widget') return drawBand(E, e.surface, bandOf(view.board.tiles, f.readAt), () => quietly(openBoard($)))
+    if (e.props.placement === 'widget') return drawBand(E, e.surface, bandOf(await boardNow($, false), f.readAt), () => quietly(openBoard($)))
     const digest = id ? f.digests.find(d => d.id === id) : undefined
     return drawScreen(E, e.surface, view, actions($), digest ? await chatOf($, digest, now) : undefined)
   })
 }
 
-function bandOf(tiles: { status: string }[], readAt: number): BandView {
-  return { shown: tiles.length, needYou: tiles.filter(t => t.status === 'needs-you').length, readAt }
+function bandOf(b: rules.Board, readAt: number): BandView {
+  return { needYou: b.counts.needYou, working: b.counts.working, readAt }
 }
 
 /** The conversation of the tile the person opened. */

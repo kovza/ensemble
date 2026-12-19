@@ -179,7 +179,7 @@ async function transcripts($: $, root: string): Promise<File[]> {
 }
 
 const isEmpty = (d: Digest) => d.endedWith === 'unknown' && !d.lastReply && !d.question
-const TITLE_RANK = { custom: 4, ai: 3, prompt: 2, reply: 1, none: 0 } as const
+const TITLE_RANK = { custom: 5, ai: 4, prompt: 3, note: 2, reply: 1, none: 0 } as const
 
 async function digestOf($: $, f: File): Promise<Digest> {
   const cached = digests.get(f.id)

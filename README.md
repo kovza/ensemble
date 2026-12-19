@@ -3,7 +3,7 @@
 <!-- screenshot -->
 
 A live work board of your own Claude Code sessions. A row above the prompt
-shows how many are on your board and how many need you; **Open board** (or
+shows how many sessions need you and how many are working; **Open board** (or
 `/ensemble`) opens the board over the whole window where it can (in the
 terminal, its fullscreen layout). It works in the Claude Code
 desktop app and in the terminal.
@@ -17,41 +17,65 @@ Ensemble is not affiliated with or endorsed by Anthropic.
 ## What you see
 
 Above the prompt, in every session, a row such as
-`Ensemble · 14 on your board · 2 need you` with an **Open board** button. It
-steps aside while Claude Code shows a survey there.
+`Ensemble · 2 need you · 1 working` (or `All quiet`) with an **Open board**
+button. It steps aside while Claude Code shows a survey there.
 
-The board itself is one board of tiles in a grid, filled with your latest 16 sessions.
+The board has a heading, a status line and three lanes. The session you
+opened the board in is left off it.
 
-Each tile shows:
+**The status line**, such as `2 need you · 1 working · 12 done`: each count
+narrows the board to its lane, and lets go when pressed again. Below it are a
+search box (title, folder and latest reply) and **All**, **Local** and
+**Cloud** chips.
 
-- The source icon and name (the project folder)
-- The full session title
-- Status: Working, Needs you, Waiting on someone else, Done, or Failed
-- Claude's latest reply. Long replies are clipped to about 7 lines, with a
-  toggle to show all.
-- How long ago it last changed
-- A Pin control
+**The lanes**, in this order:
 
-Tiles are ordered: pinned first, then Needs you, then newest activity.
+- **Needs you**: a question or plan waiting on you, a reply that ends by
+  asking you something (a question, a decision, a merge or a review), or a
+  turn that failed or that you stopped.
+- **Working**: a turn still running, or waiting on another session.
+- **Done**, folded to `Done · N`. Open it to see the last day's; older ones
+  sit behind **Show N older**.
 
-If Claude asked a question, its options show as lettered rows with the
-recommended one marked. An answered question shows only the pick.
+Pinned tiles come first in each lane, then the newest. Short throwaway
+sessions (one prompt, a short reply, no tools) are left off behind
+**Show N hidden**, unless pinned or needing you.
 
-Click a tile's title to open the conversation beside the board (up to its
+Each tile is the same height and shows:
+
+- A header row: the source icon (a pulsing dot while working), the project
+  folder, the status and how long ago it changed, such as `demo-app · Done · 3d`
+- The session's title, else a short form of its first prompt
+- Two lines of Claude's latest reply, markdown stripped, from its end where an
+  ask usually is; or the question waiting on you, with its number of options
+- Links in the reply as small chips, such as `PR #17`
+
+Needs you is the only status in the accent color, and its tiles get an
+accent edge. Pin and Hide show on hover; a pinned tile keeps its filled pin.
+A hidden tile stays off the board until it needs you again.
+
+Click anywhere on a tile to open the conversation beside the board (up to its
 latest 400 messages; for a cloud session, its most recent part), in
 Claude's chat style: your messages in gray bubbles on the right, replies as
-plain text. On a narrow window the conversation takes the board's place, with a
-**Board** button to go back. Sessions in the cloud show a cloud icon.
+plain text. If Claude asked a question, its options show as lettered rows with
+the recommended one marked. On a narrow window the conversation takes the
+board's place, with a **Board** button to go back. The grid is one column on a
+narrow pane and up to three on a wide one.
 
-Above the grid is a count line, such as
-`14 on your board · 2 pinned · Updated just now`, and three buttons:
+Beside the heading are **Refresh** and **More**:
 
 - **Refresh**: refill the board with your latest 16 sessions. Pins stay. You
   can undo it.
-- **Freeze**: hold new items off the board. Anything that needs you still comes
-  in. While frozen, the board shows `Frozen · N new`.
-- **Clear board**: remove every unpinned tile. You can undo it. A cleared item
-  comes back only if it later asks you something.
+- **More** opens:
+  - **Pause updates**: hold new items off the board. Anything that needs you
+    still comes in. While paused, the status line shows `Paused · N new`.
+  - **Hide all done**: take every unpinned Done tile off. A hidden item comes
+    back only if it later needs you.
+  - **Undo**: undo the last Refresh, Hide or Hide all done, for a minute.
+  - **Presentation mode**: show folder names as Project A, B and so on, and
+    hide paths, links (a pull request link keeps only `PR #17`), email
+    addresses and @handles, for screenshots and demos. Personal names in
+    free text can't be told apart reliably and are not masked.
 
 Option rows and the reply bar are shown but inert, marked "Coming later".
 Ensemble never answers, sends or changes anything.
@@ -98,7 +122,7 @@ drawn, first by Ensemble's own patterns and then by Claude Code's. Of a
 session's folder it keeps only the folder's name, not its path. Nothing from
 a session is stored on disk or written to a log.
 
-**What it writes:** only its own small store (pins, cleared items, Freeze, and
+**What it writes:** only its own small store (pins, hidden items, Pause, and
 one undo step): a JSON file Claude Code keeps for each plugin, in
 `~/.claude/plugins/store/`, named after the plugin (`ensemble_...json`).
 
@@ -121,6 +145,7 @@ The code is small enough to check yourself:
 | `hooks/secrets.mjs` | What a secret looks like: masking, and files never to read |
 | `hooks/transcript.ts` | Transcript parser |
 | `hooks/board.ts` | Board rules |
+| `hooks/text.ts` | Tile text: markdown stripped, link chips, presentation masking |
 | `hooks/view.tsx` | Drawing |
 
 ## Install
