@@ -249,8 +249,6 @@ function toDigest(s: CloudSession, d: Digest): Digest {
     titleFrom: s.title ? 'custom' : d.titleFrom,
     lastActivityMs: Math.max(d.lastActivityMs, s.updatedAt),
     lastReply: d.lastReply || s.needsAction || '',
-    // Two pages of a cloud session cannot tell a throwaway from real work: never hidden as one.
-    isTrivial: false,
     isCloud: true,
     cloudStatus: s.status,
   }

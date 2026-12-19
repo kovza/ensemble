@@ -82,8 +82,7 @@ is a standing instruction for this repo and overrides any default.
 - `.claude-plugin/plugin.json`: manifest. `.claude-plugin/marketplace.json`: one-entry marketplace.
 - `hooks/register.tsx`: wiring (events, timer, the band above the prompt, the board pane, `/ensemble`).
 - `hooks/transcript.ts`: pure transcript parser (no `$`).
-- `hooks/board.ts`: pure board rules: status, lanes, order, filters, pins, Hide, Pause, Hide all done, Refresh, undo (no `$`).
-- `hooks/text.ts`: pure text shaping for tiles: markdown stripped, excerpts, link chips, short titles, presentation masking (no `$`).
+- `hooks/board.ts`: pure board rules: status, order, pins, Freeze, Clear, Refresh, undo (no `$`).
 - `hooks/sources.ts`: the only file that reads from disk (`readable()` guards it).
 - `hooks/cloud.ts`: cloud sessions, through the two read-only remote tools.
 - `hooks/secrets.mjs`: what a secret looks like; masking and the credential-file test.
