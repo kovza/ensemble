@@ -27,12 +27,17 @@ Each tile shows:
 - The source icon and name (the project folder)
 - The full session title
 - Status: Working, Needs you, Waiting on someone else, Done, or Failed
-- Claude's latest reply. Long replies are clipped to about 7 lines, with a
-  toggle to show all.
+- Claude's latest reply, in a lighter gray than the title. Long replies are
+  clipped to about 7 lines, with a toggle to show all.
 - How long ago it last changed
-- A Pin control
+- A Pin control. A pinned tile has a filled orange pin and a faint orange tint
+  (in the terminal, an orange dot).
 
 Tiles are ordered: pinned first, then Needs you, then newest activity.
+
+A Project thread that was woken several times has one tile, not one per wake:
+each wake starts a new session with its own transcript, and the newest stands
+for the thread. A pin made on an earlier wake stays on the thread.
 
 If Claude asked a question, its options show as lettered rows with the
 recommended one marked. An answered question shows only the pick.
@@ -70,7 +75,9 @@ reads from there instead.
   files.
 - `~/.claude/projects/<project>/<session>.jsonl`: Claude Code's saved
   transcripts. For a tile it reads the end of the file (up to 2 MB), and the
-  first 64 KB once, for the session's first prompt as its title. When you open
+  first 64 KB once, for the session's first prompt as its title and its Project
+  thread. A session another session started, whose thread shows only further
+  in, is searched once for it (up to 16 MB, as plain text). When you open
   a conversation it reads up to the last 4 MB of that one file, then only what
   is added to it.
 

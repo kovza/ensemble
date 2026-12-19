@@ -149,6 +149,54 @@ function endingOf(main: Row[]): Digest['endedWith'] {
   return 'unknown'
 }
 
+/**
+ * A wake row: the message a Project thread's session starts or is woken with. It opens
+ * with `<wake …>` and names its thread a few lines on. Only a row's own text counts, so a
+ * tool result or a quote of one never names a thread.
+ */
+const WAKE_THREAD = /^\s*<wake\b[^>]{0,400}>[^]{0,400}?<thread ts="([A-Za-z0-9_.-]{1,120})">/
+
+/** The thread a wake row names, if the row is one. */
+export function wakeThread(row: Row): string | undefined {
+  const content = row.message?.content
+  return row.type === 'user' && isMain(row) && typeof content === 'string' ? WAKE_THREAD.exec(content)?.[1] : undefined
+}
+
+const SPAWN = /^\s*<relay\b[^>]{0,400}\breason="spawn"/
+
+/** Whether another session started this one (a spawn relay as its own message), as Project threads do. */
+export function wasSpawned(text: string): boolean {
+  return parseRows(text).some((row) => {
+    const content = row.message?.content
+    return row.type === 'user' && isMain(row) && typeof content === 'string' && SPAWN.test(content)
+  })
+}
+
+/**
+ * The thread named by the first wake row in a slice of a file, cut anywhere. Only whole
+ * lines holding a thread tag are parsed, so a slice of megabytes costs a text search.
+ */
+export function threadIn(slice: string): string | undefined {
+  for (let at = slice.indexOf('<thread ts='); at !== -1; at = slice.indexOf('<thread ts=', at + 1)) {
+    const end = slice.indexOf('\n', at)
+    if (end === -1) break // the line runs past the slice: so does every later one
+    const start = slice.lastIndexOf('\n', at)
+    // Each line is looked at once: any later tag on it is the same row.
+    if (start !== -1) {
+      let row: Row | undefined
+      try {
+        row = JSON.parse(slice.slice(start + 1, end))
+      } catch {
+        // a broken line is skipped
+      }
+      const key = row && typeof row === 'object' ? wakeThread(row) : undefined
+      if (key) return key
+    }
+    at = end
+  }
+  return undefined
+}
+
 export function parseDigest(id: string, text: string, opts: { isTail?: boolean } = {}): Digest {
   const rows = parseRows(text, opts.isTail)
   const main = rows.filter(isMain)
@@ -159,8 +207,10 @@ export function parseDigest(id: string, text: string, opts: { isTail?: boolean }
   let firstPrompt = ''
   let firstReply = '' // the title of a session another session started, which has no typed prompt
   let cwd: string | undefined
+  let threadKey: string | undefined
   let lastActivityMs = 0
   for (const row of rows) {
+    threadKey ??= wakeThread(row)
     if (row.type === 'custom-title' && typeof row.customTitle === 'string' && row.customTitle.trim()) customTitle = row.customTitle.trim()
     if (row.type === 'ai-title' && typeof row.aiTitle === 'string' && row.aiTitle.trim()) aiTitle = row.aiTitle.trim()
     if ((row.type === 'user' || row.type === 'assistant') && typeof row.cwd === 'string') cwd = row.cwd
@@ -229,6 +279,7 @@ export function parseDigest(id: string, text: string, opts: { isTail?: boolean }
     isAwaitingPeer,
   }
   if (cwd !== undefined) digest.cwd = cwd
+  if (threadKey !== undefined) digest.threadKey = threadKey
   if (question) digest.question = question
   return digest
 }

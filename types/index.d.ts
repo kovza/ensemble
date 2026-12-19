@@ -43,6 +43,11 @@ export type Digest = {
   hasBackgroundWork: boolean
   /** The last thing Claude did was message another session or agent and wait. */
   isAwaitingPeer: boolean
+  /**
+   * The Project thread a woken session belongs to (its wake's `<thread ts>`). Each wake of a
+   * thread starts a new session with its own transcript; the board shows one tile per thread.
+   */
+  threadKey?: string
   /** A cloud session, read through the claude-code-remote tools. */
   isCloud?: boolean
   /** A cloud session's status, as the remote list reports it. */

@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { isRealUserPrompt, parseConversation, parseDigest, parseLive } from './transcript'
+import { isRealUserPrompt, parseConversation, parseDigest, parseLive, threadIn, wasSpawned } from './transcript'
 
 // Synthetic fixtures only: invented text, no real paths or content.
 let n = 0
@@ -193,4 +193,44 @@ test('parseLive', async () => {
   expect(parseLive(JSON.stringify({ status: 'busy' }))).toBeUndefined()
   expect(parseLive(JSON.stringify({ sessionId: 'abc', status: 'sleeping' }))).toBeUndefined()
   expect(parseLive('{oops')).toBeUndefined()
+})
+
+test('a woken session names its Project thread; quotes and tool output never do', async () => {
+  const wake = (key: string) => user(`<wake reason="mention">\n<relay from="coordinator">hi</relay>\n<thread ts="${key}">\n  note\n</thread>\n</wake>`)
+  expect(parseDigest('s', jsonl(wake('thread-1'), asst('m1', [say('On it.')]))).threadKey).toBe('thread-1')
+  // The first wake names it; a later one in the same file is the same thread.
+  expect(parseDigest('s', jsonl(wake('thread-1'), asst('m1', [say('a')]), wake('thread-2'))).threadKey).toBe('thread-1')
+  // Not a wake row: typed text that quotes one, a tool result holding one, a side task's row.
+  const quoted = 'Look: <wake reason="mention"><thread ts="thread-9">'
+  expect(parseDigest('s', jsonl(user(quoted), asst('m1', [say('ok')]))).threadKey).toBeUndefined()
+  const inResult = `<wake reason="mention"><thread ts="thread-9">`
+  expect(parseDigest('s', jsonl(user('go'), asst('m1', [use('t1', 'Bash')]), result('t1', inResult))).threadKey).toBeUndefined()
+  expect(parseDigest('s', jsonl(user(inResult, { isSidechain: true }), asst('m1', [say('ok')]))).threadKey).toBeUndefined()
+  expect(parseDigest('s', jsonl(user('plain prompt'), asst('m1', [say('ok')]))).threadKey).toBeUndefined()
+})
+
+test('a spawned session is told by its spawn relay, and a slice cut anywhere yields its first wake thread', async () => {
+  const spawn = user('<relay from="coordinator" reason="spawn">\n<note>Build it.</note>\n</relay>')
+  expect(wasSpawned(jsonl(spawn, asst('m1', [say('ok')])))).toBe(true)
+  expect(wasSpawned(jsonl(user('Look: <relay reason="spawn">'), asst('m1', [say('ok')])))).toBe(false)
+  expect(wasSpawned(jsonl(user('go'), asst('m1', [use('t1', 'Bash')]), result('t1', '<relay reason="spawn">')))).toBe(false)
+  const wake = user('<wake reason="mention">\n<thread ts="thread-7">\n</thread>\n</wake>')
+  const text = jsonl(spawn, asst('m1', [say('<thread ts="thread-0"> quoted in a reply')]), wake, asst('m2', [say('done')]))
+  expect(threadIn('\n' + text + '\n')).toBe('thread-7')
+  // Cut through the wake row: it is not whole, so nothing is read from it.
+  const cut = text.indexOf('thread-7')
+  expect(threadIn(text.slice(0, cut))).toBeUndefined()
+  expect(threadIn(text.slice(cut))).toBeUndefined()
+})
+
+test('a thread id may be dotted, and a slice full of quoted tags is searched in linear time', async () => {
+  const wake = user('<wake reason="mention">\n<thread ts="1700000000.000200">\n</thread>\n</wake>')
+  expect(parseDigest('s', jsonl(wake, asst('m1', [say('ok')]))).threadKey).toBe('1700000000.000200')
+  // One huge line of quoted tags, cut at the slice's end, then many short ones: each line is looked at once.
+  const quoted = '<thread ts="x">'.repeat(80_000)
+  const lines = '\n' + jsonl(...Array.from({ length: 2_000 }, () => asst('m', [say(quoted.slice(0, 600))]))) + '\n' + quoted
+  const started = Date.now()
+  expect(threadIn(lines)).toBeUndefined()
+  expect(threadIn('\n' + JSON.stringify({ type: 'assistant', message: { content: quoted } }) + '\n')).toBeUndefined()
+  expect(Date.now() - started).toBeLessThan(500)
 })

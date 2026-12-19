@@ -64,6 +64,26 @@ function isEligible(t: Tile, state: BoardState): boolean {
   return t.changedAt > state.floor || (t.status === 'needs-you' && state.floor === 0)
 }
 
+/**
+ * One item per Project thread. Each wake of a thread starts a new session with its own
+ * transcript; the newest stands for the thread. Sessions outside a thread stay as they are.
+ */
+export function byThread(digests: Digest[]): Digest[] {
+  const newest = new Map<string, Digest>()
+  for (const d of digests) {
+    if (!d.threadKey) continue
+    const seen = newest.get(d.threadKey)
+    if (!seen || d.lastActivityMs > seen.lastActivityMs) newest.set(d.threadKey, d)
+  }
+  return digests.filter(d => !d.threadKey || newest.get(d.threadKey) === d)
+}
+
+/** Every session id of the thread `id` belongs to; just `id` outside a thread. */
+export function threadIds(digests: Digest[], id: string): string[] {
+  const key = digests.find(d => d.id === id)?.threadKey
+  return key ? digests.filter(d => d.threadKey === key).map(d => d.id) : [id]
+}
+
 export type Board = { tiles: Tile[]; pinned: number; newCount: number }
 
 /** What the board shows now. */
@@ -74,16 +94,25 @@ export function compose(
   now: number,
 ): Board {
   const liveById = new Map(live.map(l => [l.sessionId, l]))
+  // A thread is pinned when any of its sessions is: a pin made on an earlier wake carries over.
+  const pinnedThreads = new Set(digests.filter(d => d.threadKey && state.pins.includes(d.id)).map(d => d.threadKey))
+  const shown = byThread(digests)
+  const carried = shown.filter(d => d.threadKey && pinnedThreads.has(d.threadKey) && !state.pins.includes(d.id)).map(d => d.id)
+  const pinState = carried.length ? { ...state, pins: [...state.pins, ...carried] } : state
   const hasContent = (d: Digest) =>
-    state.pins.includes(d.id) || d.endedWith !== 'unknown' || d.lastReply !== '' || d.question !== undefined
-  const all = order(digests.filter(hasContent).map(d => toTile(d, liveById.get(d.id), state, now)))
+    pinState.pins.includes(d.id) || d.endedWith !== 'unknown' || d.lastReply !== '' || d.question !== undefined
+  const all = order(shown.filter(hasContent).map(d => toTile(d, liveById.get(d.id), pinState, now)))
   const eligible = all.filter(t => isEligible(t, state))
 
   let tiles: Tile[]
   let newCount = 0
   if (state.frozen) {
+    // A thread woken again after Freeze has a new session: the thread is still the one held.
+    const threadOf = new Map(digests.filter(d => d.threadKey).map(d => [d.id, d.threadKey]))
+    const heldThreads = new Set(state.frozen.ids.map(id => threadOf.get(id)).filter(Boolean))
     const held = new Set(state.frozen.ids)
-    tiles = eligible.filter(t => t.isPinned || t.status === 'needs-you' || held.has(t.id))
+    const isHeld = (id: string) => held.has(id) || heldThreads.has(threadOf.get(id))
+    tiles = eligible.filter(t => t.isPinned || t.status === 'needs-you' || isHeld(t.id))
     const shown = new Set(tiles.map(t => t.id))
     newCount = eligible.filter(t => !shown.has(t.id) && t.changedAt > state.frozen!.at).length
   } else {
@@ -97,8 +126,10 @@ export function compose(
 
 const withoutUndo = ({ undo: _undo, ...rest }: BoardState) => rest
 
-export function togglePin(state: BoardState, id: string): BoardState {
-  const pins = state.pins.includes(id) ? state.pins.filter(p => p !== id) : [id, ...state.pins]
+/** Pin or unpin `id`. `group` is every id of its thread: unpinning lets go of all of them. */
+export function togglePin(state: BoardState, id: string, group: string[] = [id]): BoardState {
+  const isPinned = group.some(g => state.pins.includes(g))
+  const pins = isPinned ? state.pins.filter(p => !group.includes(p)) : [id, ...state.pins]
   const hidden = { ...state.hidden }
   delete hidden[id]
   return { ...state, pins, hidden }

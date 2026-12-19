@@ -9,7 +9,7 @@ import type { ChatMessage, Digest, Live, Question } from '../types'
 import { baseName } from './board'
 import { readCloud } from './cloud'
 import { isCredentialFile, redact } from './secrets.mjs'
-import { parseConversation, parseDigest, parseLive } from './transcript'
+import { parseConversation, parseDigest, parseLive, threadIn, wasSpawned } from './transcript'
 
 type $ = EngineInterface
 
@@ -29,7 +29,9 @@ const same = (a: Stamp | undefined, b: Stamp) => !!a && a.mtimeMs === b.mtimeMs 
 // Kept between passes so unchanged files are not read again. A reload starts over.
 const digests = new Map<string, Stamp & { digest: Digest }>()
 const lives = new Map<string, Stamp & { live?: Live }>()
-const heads = new Map<string, Digest>() // a file's start does not change
+const heads = new Map<string, { digest: Digest; isSpawned: boolean }>() // a file's start does not change
+/** A session's Project thread once known (null: looked for, none): a session never changes thread. */
+const threads = new Map<string, string | null>()
 const paths = new Map<string, string>()
 
 /**
@@ -123,7 +125,11 @@ async function folderOf($: $, cwd: string | undefined): Promise<string | undefin
 }
 
 export async function cleanDigest($: $, d: Digest): Promise<Digest> {
-  return { ...d, cwd: await folderOf($, d.cwd), title: await clean($, d.title), lastReply: await clean($, d.lastReply), question: await cleanQuestion($, d.question) }
+  const out = { ...d, cwd: await folderOf($, d.cwd), title: await clean($, d.title), lastReply: await clean($, d.lastReply), question: await cleanQuestion($, d.question) }
+  // A thread id is session text too: one that looks like a secret is dropped, never kept or used to group.
+  // Only this mod's own patterns judge it, so a real id is never dropped by a broader masker.
+  if (d.threadKey !== undefined && redact(d.threadKey) !== d.threadKey) delete out.threadKey
+  return out
 }
 
 export async function cleanMessages($: $, messages: ChatMessage[]): Promise<ChatMessage[]> {
@@ -179,6 +185,26 @@ async function transcripts($: $, root: string): Promise<File[]> {
 }
 
 const isEmpty = (d: Digest) => d.endedWith === 'unknown' && !d.lastReply && !d.question
+
+/** A spawned session's first wake can sit past its start: its middle is searched once, in steps, this far at most. */
+const DEEP_STEP = 1024 * 1024
+const DEEP_MAX = 16 * 1024 * 1024
+/** How many such searches one pass may run; the rest wait for the next pass. */
+const DEEP_PER_PASS = 4
+let deepLeft = DEEP_PER_PASS
+
+/** The thread of a spawned session, from its first wake row between `from` and `to`. */
+async function deepThread($: $, f: File, from: number, to: number): Promise<string | undefined> {
+  for (let at = from; at < to && at < from + DEEP_MAX; at += DEEP_STEP) {
+    // Each step starts a little early, so a row cut at the edge of one is whole in the next.
+    // The last runs a little into the end already read, whose first line that read cut.
+    const start = Math.max(0, at - HEAD)
+    const stop = Math.min(f.size, at + DEEP_STEP >= to ? to + HEAD : at + DEEP_STEP)
+    const key = threadIn(await $.fs.read(readable(rootDir, f.path), { offset: start, length: stop - start }))
+    if (key) return key
+  }
+  return undefined
+}
 const TITLE_RANK = { custom: 4, ai: 3, prompt: 2, reply: 1, none: 0 } as const
 
 async function digestOf($: $, f: File): Promise<Digest> {
@@ -199,17 +225,38 @@ async function digestOf($: $, f: File): Promise<Digest> {
     else digest = digest ?? parseDigest(f.id, '')
   }
 
-  if (offset > 0 && digest.titleFrom !== 'custom' && digest.titleFrom !== 'ai') {
+  let isDeferred = false // a search for its thread waits for a later pass
+  if (offset > 0 && ((digest.titleFrom !== 'custom' && digest.titleFrom !== 'ai') || !digest.threadKey)) {
     // The tail holds no set title, and a prompt there is a later one: the first prompt names the session.
-    const head = heads.get(f.id) ?? parseDigest(f.id, await $.fs.read(readable(rootDir, f.path), { offset: 0, length: HEAD }))
-    heads.set(f.id, head)
-    if (head.titleFrom !== 'none' && TITLE_RANK[head.titleFrom] >= TITLE_RANK[digest.titleFrom]) {
+    // The first wake, near the start, names the thread when no later one is in the tail.
+    let held = heads.get(f.id)
+    if (!held) {
+      const text = await $.fs.read(readable(rootDir, f.path), { offset: 0, length: HEAD })
+      held = { digest: parseDigest(f.id, text), isSpawned: wasSpawned(text) }
+      heads.set(f.id, held)
+    }
+    const head = held.digest
+    if (digest.titleFrom !== 'custom' && digest.titleFrom !== 'ai' && head.titleFrom !== 'none' &&
+      TITLE_RANK[head.titleFrom] >= TITLE_RANK[digest.titleFrom]) {
       digest = { ...digest, title: head.title, titleFrom: head.titleFrom }
     }
+    let threadKey = digest.threadKey ?? threads.get(f.id) ?? head.threadKey
+    // A thread's first session is started by a spawn, and is woken (and named) only later.
+    if (!threadKey && held.isSpawned && !threads.has(f.id)) {
+      if (deepLeft <= 0) isDeferred = true
+      else {
+        deepLeft--
+        threadKey = await deepThread($, f, HEAD, offset)
+      }
+    }
+    if (threadKey) digest = { ...digest, threadKey }
+    else if (!isDeferred) threads.set(f.id, null)
   }
+  if (digest.threadKey) threads.set(f.id, digest.threadKey)
   if (!digest.lastActivityMs) digest = { ...digest, lastActivityMs: f.mtimeMs }
   digest = await cleanDigest($, digest)
-  digests.set(f.id, { mtimeMs: f.mtimeMs, size: f.size, digest })
+  // Not kept when its search waits, so the next pass reads it again.
+  if (!isDeferred) digests.set(f.id, { mtimeMs: f.mtimeMs, size: f.size, digest })
   return digest
 }
 
@@ -220,6 +267,7 @@ async function digestOf($: $, f: File): Promise<Digest> {
 export async function readFeed($: $, wanted: string[]): Promise<{ digests: Digest[]; live: Live[] }> {
   const root = await configRoot($)
   rootDir = root
+  deepLeft = DEEP_PER_PASS
   const now = await $.clock.now()
   const [live, files, cloud] = await Promise.all([
     readLive($, root),
@@ -244,6 +292,7 @@ export async function readFeed($: $, wanted: string[]): Promise<{ digests: Diges
   const seen = new Set(picked.map(f => f.id))
   prune(digests, seen)
   prune(heads, seen)
+  prune(threads, seen)
   return { digests: [...out, ...cloud], live }
 }
 

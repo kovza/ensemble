@@ -104,13 +104,17 @@ function actions($: $): BoardActions {
   return {
     open: id => quietly(update($, openId, now => (now === id ? '' : id))),
     close: () => quietly(update($, openId, () => '')),
-    pin: id => quietly(change($, s => rules.togglePin(s, id))),
+    pin: id =>
+      quietly((async () => {
+        const f = await read($, feed)
+        await change($, s => rules.togglePin(s, id, rules.threadIds(f.digests, id)))
+      })()),
     expand: id =>
       quietly(update($, expanded, list => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]))),
     refresh: () =>
       quietly((async () => {
         const f = await read($, feed)
-        const latest = [...f.digests].sort((a, b) => b.lastActivityMs - a.lastActivityMs).map(d => d.id)
+        const latest = rules.byThread(f.digests).sort((a, b) => b.lastActivityMs - a.lastActivityMs).map(d => d.id)
         await change($, (s, now) => rules.refresh(s, latest, now))
       })()),
     freeze: () =>

@@ -12,7 +12,8 @@ type E = ElementTable
 let FILL: string | undefined = '#8a7f7014' // tiles
 let CHIP: string | undefined = '#8a7f701f' // chip buttons, user bubbles, reply bar
 let HOVER: string | undefined = '#8a7f7029' // hover highlight
-const FILLS = { FILL, CHIP, HOVER }
+let PINNED: string | undefined = '#d977571f' // a pinned tile: Claude's orange, faint
+const FILLS = { FILL, CHIP, HOVER, PINNED }
 
 /** The terminal draws no Svg and no fills: it gets glyphs and plain rows. */
 let hasSvg = true
@@ -24,9 +25,13 @@ function useSurface(surface: RenderSurface) {
   FILL = hasFills ? FILLS.FILL : undefined
   CHIP = hasFills ? FILLS.CHIP : undefined
   HOVER = hasFills ? FILLS.HOVER : undefined
+  PINNED = hasFills ? FILLS.PINNED : undefined
 }
 const GRAY = 'inactive'
 const ICON = '#8a8580'
+/** Claude's orange: a pin that is set. Svg takes no theme key, so the icon carries the hex. */
+const PIN_ON = 'claude'
+const PIN_ON_HEX = '#d97757'
 
 const STATUS: Record<Status, { label: string; color: string }> = {
   'needs-you': { label: 'Needs you', color: 'warning' },
@@ -48,7 +53,7 @@ const ICONS = {
   eraser: svg('<path d="M9.5 2.5l4 4-6 6h-3l-2-2 7-8zM6 6l4 4M7.5 13.5h6"/>'),
   undo: svg('<path d="M3 6h6.5a3.5 3.5 0 0 1 0 7H6M5.5 3.5L3 6l2.5 2.5"/>'),
   pin: svg('<path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5"/>'),
-  pinned: svg('<path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5" fill="' + ICON + '"/>'),
+  pinned: svg('<path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5" fill="' + PIN_ON_HEX + '" stroke="' + PIN_ON_HEX + '"/>'),
   board: svg('<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>'),
   back: svg('<path d="M10 3.5L5.5 8l4.5 4.5"/>'),
   close: svg('<path d="M4 4l8 8M12 4l-8 8"/>'),
@@ -64,7 +69,7 @@ function icon(E: E, name: keyof typeof ICONS, alt: string) {
     const { Svg } = E
     return <Svg source={ICONS[name]} alt={alt} width={14} height={14} />
   }
-  return <Text color={GRAY}>{GLYPH[name]}</Text>
+  return <Text color={name === 'pinned' ? PIN_ON : GRAY}>{GLYPH[name]}</Text>
 }
 
 export type BoardActions = {
@@ -172,7 +177,7 @@ function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number
       width={width}
       gap={1}
       padding={1}
-      backgroundColor={FILL}
+      backgroundColor={t.isPinned ? PINNED : FILL}
     >
       <Box flexDirection="row" alignItems="center" gap={1}>
         {t.source === 'cloud' ? icon(E, 'cloud', 'Cloud session') : icon(E, 'terminal', 'Claude Code')}
@@ -190,7 +195,7 @@ function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number
       {t.question ? drawQuestion(E, `q:${t.id}`, t.question) : null}
       {t.lastReply ? (
         <Box flexDirection="column">
-          <Text maxLines={isExpanded ? undefined : REPLY_LINES}>{t.lastReply}</Text>
+          <Text color={GRAY} maxLines={isExpanded ? undefined : REPLY_LINES}>{t.lastReply}</Text>
           {isLong ? (
             <Button key={`more:${t.id}`} plain label={isExpanded ? 'Show less' : 'Show all'} onPress={() => act.expand(t.id)}>
               <Text color={GRAY}>{isExpanded ? 'Show less' : 'Show all'}</Text>

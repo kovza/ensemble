@@ -72,6 +72,18 @@ test('only the masked name of a session folder is kept, never its path', async (
   expect((await cleanDigest(fake, leaky)).cwd).not.toContain('abc123def456ghi')
 })
 
+test('a thread id the masker would change is dropped, an ordinary one kept', async () => {
+  const fake = { session: { redact: async (text: string) => text } } as unknown as EngineInterface
+  const d: Digest = {
+    id: 's1', title: 'T', titleFrom: 'prompt', lastReply: '', lastActivityMs: 0,
+    pending: 'none', endedWith: 'reply', hasBackgroundWork: false, isAwaitingPeer: false,
+  }
+  expect((await cleanDigest(fake, { ...d, threadKey: 'cmsg_01Thread9' })).threadKey).toBe('cmsg_01Thread9')
+  expect((await cleanDigest(fake, { ...d, threadKey: '1700000000.000200' })).threadKey).toBe('1700000000.000200')
+  const tokenShaped = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5)
+  expect('threadKey' in (await cleanDigest(fake, { ...d, threadKey: tokenShaped }))).toBe(false)
+})
+
 test('the same text masked twice at once is counted once in the cache', async () => {
   // Claude Code's masking answers a little later, so both calls miss the cache before either stores.
   const fake = { session: { redact: async (text: string) => { await null; return text } } } as unknown as EngineInterface
@@ -129,4 +141,115 @@ test('sessions load with no configRoot, as in a desktop session with no folder',
   expect(digests.map(d => d.id)).toEqual(['s1'])
   expect(digests[0]?.lastReply).toBe('The build is fixed.')
   expect(touched.every(p => p.startsWith(`${root}/sessions`) || p.startsWith(`${root}/projects`))).toBe(true)
+})
+
+test('a long woken session takes its thread from its first wake when the end names none', async () => {
+  const root = '/home/someone/.claude'
+  const dir = `${root}/projects/-home-someone-work-demo`
+  const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString()
+  const wake = { type: 'user', cwd: '/home/someone/work/demo', timestamp: at(0), message: { role: 'user', content: '<wake reason="mention">\n<thread ts="thread-1">\nnote\n</thread>\n</wake>' } }
+  const filler = Array.from({ length: 500 }, (_, i) => ({
+    type: 'assistant', cwd: '/home/someone/work/demo', timestamp: at(i + 1), uuid: `u${i}`,
+    message: { id: `m${i}`, role: 'assistant', content: [{ type: 'text', text: 'Working through the list. '.repeat(40) }] },
+  }))
+  // A set title near the end: before, the start was then never read.
+  const end = [{ type: 'ai-title', aiTitle: 'Thread work' }, { ...filler[0]!, uuid: 'last', message: { id: 'mz', role: 'assistant', content: [{ type: 'text', text: 'All done.' }] } }]
+  const text = [wake, ...filler, ...end].map(r => JSON.stringify(r)).join('\n') + '\n'
+  expect(text.length > 384 * 1024).toBe(true) // longer than the first read of its end
+  const fake = {
+    session: { info: async () => ({ transcriptPath: `${root}/projects/-home-someone-scratch-2/me.jsonl`, isVerified: false }), redact: async (t: string) => t },
+    clock: { now: async () => 1_000, sleep: () => new Promise<void>(() => undefined) },
+    tool: { list: async () => [] },
+    fs: {
+      list: async (d: string) =>
+        d === `${root}/projects` ? [{ name: '-home-someone-work-demo', kind: 'dir', size: 0, mtimeMs: 1 }]
+          : d === dir ? [{ name: 'w1.jsonl', kind: 'file', size: text.length, mtimeMs: 2 }] : [],
+      read: async (_p: string, o?: { offset?: number; length?: number }) => {
+        const from = o?.offset ?? 0
+        return text.slice(from, o?.length === undefined ? undefined : from + o.length)
+      },
+    },
+  } as unknown as EngineInterface
+  const { digests } = await readFeed(fake, [])
+  expect(digests[0]?.title).toBe('Thread work')
+  expect(digests[0]?.threadKey).toBe('thread-1')
+})
+
+test('the first session of a thread, spawned and named only by a later wake deep inside, joins its thread', async () => {
+  const root = '/home/someone/.claude'
+  const dir = `${root}/projects/-home-someone-work-demo`
+  const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString()
+  const row = (content: string, i: number) => ({ type: 'user', cwd: '/home/someone/work/demo', timestamp: at(i), message: { role: 'user', content } })
+  const say = (text: string, i: number) => ({
+    type: 'assistant', cwd: '/home/someone/work/demo', timestamp: at(i), uuid: `u${i}`,
+    message: { id: `m${i}`, role: 'assistant', content: [{ type: 'text', text }] },
+  })
+  const filler = (from: number, n: number) => Array.from({ length: n }, (_, i) => say('Working through the list. '.repeat(40), from + i))
+  const rows = [
+    row('<relay from="coordinator" reason="spawn">\n<note>Build it.</note>\n</relay>', 0),
+    ...filler(1, 100),
+    row('<wake reason="mention">\n<thread ts="thread-1">\n</thread>\n</wake>', 400),
+    ...filler(401, 450),
+    say('All done.', 900),
+  ]
+  const text = rows.map(r => JSON.stringify(r)).join('\n') + '\n'
+  const wakeAt = text.indexOf('thread-1')
+  expect(wakeAt > 64 * 1024 && wakeAt < text.length - 384 * 1024).toBe(true) // neither in the start nor the end read
+  let reads = 0
+  const fake = {
+    session: { info: async () => ({ transcriptPath: `${root}/projects/-home-someone-scratch-3/me.jsonl`, isVerified: false }), redact: async (t: string) => t },
+    clock: { now: async () => 1_000, sleep: () => new Promise<void>(() => undefined) },
+    tool: { list: async () => [] },
+    fs: {
+      list: async (d: string) =>
+        d === `${root}/projects` ? [{ name: '-home-someone-work-demo', kind: 'dir', size: 0, mtimeMs: 1 }]
+          : d === dir ? [{ name: 'first.jsonl', kind: 'file', size: text.length, mtimeMs: 2 }] : [],
+      read: async (_p: string, o?: { offset?: number; length?: number }) => {
+        reads++
+        const from = o?.offset ?? 0
+        return text.slice(from, o?.length === undefined ? undefined : from + o.length)
+      },
+    },
+  } as unknown as EngineInterface
+  const { digests } = await readFeed(fake, [])
+  expect(digests[0]?.threadKey).toBe('thread-1')
+  expect(reads).toBeLessThan(6)
+})
+
+test('at most four spawned sessions are searched a pass; the next pass finds the rest', async () => {
+  const root = '/home/someone/.claude'
+  const dir = `${root}/projects/-home-someone-work-many`
+  const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString()
+  const row = (content: string, i: number) => ({ type: 'user', cwd: '/home/someone/work/many', timestamp: at(i), message: { role: 'user', content } })
+  const say = (text: string, i: number) => ({
+    type: 'assistant', cwd: '/home/someone/work/many', timestamp: at(i), uuid: `u${i}`,
+    message: { id: `m${i}`, role: 'assistant', content: [{ type: 'text', text }] },
+  })
+  const filler = (from: number, n: number) => Array.from({ length: n }, (_, i) => say('Working through the list. '.repeat(40), from + i))
+  const text = [
+    row('<relay from="coordinator" reason="spawn">\n<note>Build it.</note>\n</relay>', 0),
+    ...filler(1, 100),
+    row('<wake reason="mention">\n<thread ts="thread-many">\n</thread>\n</wake>', 400),
+    ...filler(401, 450),
+    say('All done.', 900),
+  ].map(r => JSON.stringify(r)).join('\n') + '\n'
+  const names = ['d1', 'd2', 'd3', 'd4', 'd5'].map(n => `deferred-${n}.jsonl`)
+  const fake = {
+    session: { info: async () => ({ transcriptPath: `${root}/projects/-home-someone-scratch-4/me.jsonl`, isVerified: false }), redact: async (t: string) => t },
+    clock: { now: async () => 1_000, sleep: () => new Promise<void>(() => undefined) },
+    tool: { list: async () => [] },
+    fs: {
+      list: async (d: string) =>
+        d === `${root}/projects` ? [{ name: '-home-someone-work-many', kind: 'dir', size: 0, mtimeMs: 1 }]
+          : d === dir ? names.map(name => ({ name, kind: 'file', size: text.length, mtimeMs: 2 })) : [],
+      read: async (_p: string, o?: { offset?: number; length?: number }) => {
+        const from = o?.offset ?? 0
+        return text.slice(from, o?.length === undefined ? undefined : from + o.length)
+      },
+    },
+  } as unknown as EngineInterface
+  const first = await readFeed(fake, [])
+  expect(first.digests.filter(d => d.threadKey === 'thread-many').length).toBe(4)
+  const second = await readFeed(fake, [])
+  expect(second.digests.filter(d => d.threadKey === 'thread-many').length).toBe(5)
 })

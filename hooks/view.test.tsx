@@ -116,6 +116,35 @@ function seedFeed(on: Parameters<TestBody>[1], digests: Digest[] = DIGESTS) {
   )
 }
 
+test('the reply reads in the secondary gray under a title in the main color', async ($, on) => {
+  seedFeed(on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^Done\. The tests pass\.$/ }))?.props.color).toBe('inactive')
+  expect((await ui.find({ type: 'Text', text: /^Fix the login flow$/ }))?.props.color).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a pinned tile shows it: a filled orange pin and a faint orange tile', async ($, on) => {
+  seedFeed(on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const tinted = async () => (await ui.findAll({ type: 'Box' })).filter(b => b.props.backgroundColor === '#d977571f').length
+  const pins = async () => (await ui.findAll({ type: 'Svg' })).filter(b => b.props.alt === 'Pinned').length
+  expect(await tinted()).toBe(0)
+  expect(await pins()).toBe(0)
+  await ui.press({ key: 'pin:login' })
+  expect(await tinted()).toBe(1)
+  expect(await pins()).toBe(1)
+  await ui.press({ key: 'pin:login' })
+  expect(await tinted()).toBe(0)
+  await ui.unmount()
+  // The terminal has no fills: the pin glyph turns orange.
+  const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await term.press({ key: 'pin:login' })
+  expect((await term.find({ type: 'Text', text: /^●$/ }))?.props.color).toBe('claude')
+  await term.press({ key: 'pin:login' })
+  await term.unmount()
+})
+
 test('opening a tile shows its conversation beside the board when there is room', async ($, on) => {
   seedFeed(on)
   for (const surface of ['desktop', 'terminal'] as const) {
