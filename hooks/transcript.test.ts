@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { isRealUserPrompt, parseConversation, parseDigest, parseLive, threadIn, wasSpawned } from './transcript'
+import { asksPerson, isRealUserPrompt, parseConversation, parseDigest, parseLive, threadIn, wasSpawned } from './transcript'
 
 // Synthetic fixtures only: invented text, no real paths or content.
 let n = 0
@@ -233,4 +233,86 @@ test('a thread id may be dotted, and a slice full of quoted tags is searched in 
   expect(threadIn(lines)).toBeUndefined()
   expect(threadIn('\n' + JSON.stringify({ type: 'assistant', message: { content: quoted } }) + '\n')).toBeUndefined()
   expect(Date.now() - started).toBeLessThan(500)
+})
+
+test('asksPerson: a reply ending in a question', async () => {
+  expect(asksPerson('Done with the parser.\n\nWant me to push it?')).toBe(true)
+  expect(asksPerson('Two ways to go.\n\n**Which option do you prefer?**')).toBe(true)
+  expect(asksPerson('Should I rename the flag to "ready"?')).toBe(true)
+  expect(asksPerson('Ready for review. Anything else?')).toBe(false)
+})
+
+test('asksPerson: asks the person to act or decide', async () => {
+  const yes = [
+    'The branch is pushed. Tell me when #5 is merged.',
+    "I won't start D-3 until you tell me.",
+    "Nothing more to do here until you've merged.",
+    "I'll wait for you to say the merge is done.",
+    'Waiting for your approval.',
+    'Still waiting on your answer before the next step.',
+    "Once you've reviewed it, I'll move on.",
+    'Should I also update the changelog.',
+    'Do you want the old file kept',
+    'Would you like me to split it into two commits.',
+    'Please merge #12 so I can rebase.',
+    'Please review the plan in specs/PLAN.md.',
+    'Please confirm the new port.',
+    'It needs your decision: keep or drop the column.',
+    "Both are fine, it's your call.",
+    'Over to you.',
+    'Let me know which of the two you prefer.',
+  ]
+  for (const reply of yes) expect([reply, asksPerson(reply)]).toEqual([reply, true])
+})
+
+test('asksPerson: the person in the third person, by pronoun', async () => {
+  expect(asksPerson('T-007 waits until he says pull request 10 is merged.')).toBe(true)
+  expect(asksPerson("I'm waiting for her answers.")).toBe(true)
+  expect(asksPerson('The rebase stays parked until they merge.')).toBe(true)
+  expect(asksPerson('Holding off: waiting for their approval.')).toBe(true)
+  expect(asksPerson('The jobs finished after they ran twice.')).toBe(false)
+})
+
+test('asksPerson: finished work and soft offers do not ask', async () => {
+  const no = [
+    '',
+    '   ',
+    'All tests pass and the branch is merged.',
+    "Fixed the bug.\n\nLet me know if you'd like any changes.",
+    'Done. Tell me if you want more.',
+    "Added the flag. If you'd like, I can also add a test for it.",
+    'Merged and deployed. Happy to help further.',
+    'Wrote the summary. Let me know what you think!',
+  ]
+  for (const reply of no) expect([reply, asksPerson(reply)]).toEqual([reply, false])
+  // A soft offer after a real question does not hide the question.
+  expect(asksPerson("Should I keep the old API? Let me know if you'd like anything else.")).toBe(true)
+  // An offer that still asks for an act counts.
+  expect(asksPerson('If you want this in main, please merge #5.')).toBe(true)
+})
+
+test('asksPerson: only the end counts, code and quotes ignored, markdown ignored', async () => {
+  expect(asksPerson('Can this be simpler?\n\nI simplified it and the tests pass.')).toBe(false)
+  expect(asksPerson('Here is the check:\n\n```js\nconst ok = a ? b : c?\n```')).toBe(false)
+  expect(asksPerson('The prompt now reads `Continue?`')).toBe(false)
+  expect(asksPerson('The dialog title is now "Delete file?"')).toBe(false)
+  expect(asksPerson('Summary:\n\n- moved the parser\n- **should I** drop the old one')).toBe(true)
+  expect(asksPerson('> Over to you')).toBe(true)
+  // Only the last ~400 characters of a long last paragraph count.
+  expect(asksPerson('Should I go on? ' + 'The tests pass. '.repeat(40))).toBe(false)
+})
+
+test('asksPerson runs in linear time on large odd input', async () => {
+  const inputs = ['word '.repeat(40000), '?'.repeat(200000), ' '.repeat(200000), 'until '.repeat(35000), '\n'.repeat(200000), '`'.repeat(200000), '"?'.repeat(100000)]
+  for (const input of inputs) {
+    const start = Date.now()
+    asksPerson(input)
+    expect(Date.now() - start < 200).toBe(true)
+  }
+})
+
+
+test('a digest says when the reply asks the person something', async () => {
+  expect(parseDigest('s', jsonl(user('go'), asst('m1', [say('Done. Should I merge it?')]))).asksYou).toBe(true)
+  expect(parseDigest('s', jsonl(user('go'), asst('m1', [say('Done. The tests pass.')]))).asksYou).toBeUndefined()
 })

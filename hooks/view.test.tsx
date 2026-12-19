@@ -106,9 +106,9 @@ test('Clear board is grayed out when only pinned tiles are left', async ($, on) 
   await ui.unmount()
 })
 
-function seedFeed(on: Parameters<TestBody>[1], digests: Digest[] = DIGESTS) {
+function seedFeed(on: Parameters<TestBody>[1], digests: Digest[] = DIGESTS, store: Record<string, unknown> = {}) {
   on('clock.now', () => ({ value: NOW }))
-  mock.store(on)
+  mock.store(on, store)
   on('state.get', ($, e, next) =>
     e.key === 'feed'
       ? { value: { value: { shape: 'feed-1', value: { digests, live: [], readAt: NOW } }, version: 1 } }
@@ -116,33 +116,78 @@ function seedFeed(on: Parameters<TestBody>[1], digests: Digest[] = DIGESTS) {
   )
 }
 
-test('the latest reply sits on its own gray panel; the rest of the tile keeps its fill', async ($, on) => {
-  seedFeed(on)
+test('the latest reply sits in its own lighter box, up to three lines', async ($, on) => {
+  seedFeed(on, [digest('login', { lastReply: 'One.\nTwo.\nThree.\nFour.\nFive.' })])
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const panels = (await ui.findAll({ type: 'Box' })).filter(b => b.props.backgroundColor === '#8080801a')
-  expect(panels.length).toBe(2) // one per tile with a reply
-  expect((await ui.find({ type: 'Text', text: /^Done\. The tests pass\.$/ }))?.props.color).toBeUndefined()
+  const boxes = (await ui.findAll({ type: 'Box' })).filter(b => b.props.backgroundColor === '#ffffff1f')
+  expect(boxes.length).toBe(1)
+  expect(boxes[0]!.props.borderStyle).toBe('round')
+  const reply = await ui.find({ type: 'Text', text: /^One\./ })
+  expect(reply?.props.maxLines).toBe(3)
+  expect(reply?.props.color).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^Show all$/ })).toBeDefined()
   await ui.unmount()
 })
 
-test('a pinned tile shows a filled orange pin, and no tint on the tile', async ($, on) => {
+test('pins: an unpinned pin shows on hover, a pinned one stays, filled and neutral, under a Pinned heading', async ($, on) => {
   seedFeed(on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const pins = async () => (await ui.findAll({ type: 'Svg' })).filter(b => b.props.alt === 'Pinned').length
-  const fills = async () => (await ui.findAll({ type: 'Box' })).map(b => b.props.backgroundColor).filter(Boolean).sort()
-  const before = await fills()
-  expect(await pins()).toBe(0)
+  // An unpinned pin's box is drawn hidden (its tile's hover shows it; a test sees no hover props).
+  const hiddenBoxes = async () => (await ui.findAll({ type: 'Box' })).filter(b => b.props.display === 'none').length
+  const before = await hiddenBoxes()
+  expect(await ui.find({ type: 'Text', text: /^Pinned$/ })).toBeUndefined()
   await ui.press({ key: 'pin:login' })
-  expect(await pins()).toBe(1)
-  expect(await fills()).toEqual(before)
+  expect(await hiddenBoxes()).toBe(before - 1)
+  const pinned = (await ui.findAll({ type: 'Svg' })).find(b => b.props.alt === 'Pinned')
+  expect(String(pinned?.props.source)).not.toContain('#d97757')
+  expect(await ui.find({ type: 'Text', text: /^Pinned$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Everything else$/ })).toBeDefined()
+  // No orange tint, no fill change on the tile.
+  expect((await ui.findAll({ type: 'Box' })).some(b => String(b.props.backgroundColor).startsWith('#d97757'))).toBe(false)
   await ui.press({ key: 'pin:login' })
   await ui.unmount()
-  // The terminal has no fills: the pin glyph turns orange.
+  // The terminal has no hover: the pin is always there, and filled when set.
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await term.find({ type: 'Text', text: /^○$/ })).toBeDefined()
   await term.press({ key: 'pin:login' })
-  expect((await term.find({ type: 'Text', text: /^●$/ }))?.props.color).toBe('claude')
+  expect((await term.find({ type: 'Text', text: /^●$/ }))?.props.color).toBe('text')
   await term.press({ key: 'pin:login' })
   await term.unmount()
+})
+
+test('a long board shows its newest 16, and Show N more opens the rest', async ($, on) => {
+  seedFeed(on, Array.from({ length: 20 }, (_, i) => digest(`s${i}`, { lastActivityMs: NOW - (i + 1) * 60_000 })))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^16 on your board/ })).toBeDefined()
+  await ui.press({ key: 'more' })
+  expect(await ui.find({ type: 'Text', text: /^20 on your board/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Show fewer$/ })).toBeDefined()
+  await ui.press({ key: 'more' })
+  expect(await ui.find({ type: 'Text', text: /^16 on your board/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('Add to board puts back an item Clear took off', async ($, on) => {
+  seedFeed(on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'clear' })
+  expect(await ui.find({ type: 'Text', text: /Fix the login flow/ })).toBeUndefined()
+  await ui.press({ key: 'hidden' })
+  await ui.press({ key: 'add:login' })
+  await ui.press({ key: 'hidden' })
+  expect(await ui.find({ type: 'Text', text: /^Fix the login flow$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a tile changed since the board was last opened carries a dot', async ($, on) => {
+  // The board was last opened ten minutes ago.
+  seedFeed(on, [digest('old', { lastActivityMs: NOW - 3_600_000 }), digest('fresh', { lastActivityMs: NOW - 60_000 })], { seen: { at: NOW - 600_000 } })
+  on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  await $.command.run({ command: 'ensemble', args: '' } as Parameters<typeof $.command.run>[0])
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Text', text: /^●$/ })).length).toBe(1)
+  await ui.unmount()
 })
 
 test('opening a tile shows its conversation beside the board when there is room', async ($, on) => {

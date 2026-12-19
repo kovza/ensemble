@@ -156,3 +156,72 @@ test('Pause keeps holding a thread woken again: its new session stands in for th
   expect(ids(b)).toEqual(['t2', 'solo'])
   expect(b.newCount).toBe(1) // fresh
 })
+
+test('a reply that asks the person something is Needs you for a week, then Done', async () => {
+  expect(rules.statusOf(digest('a', 1, { asksYou: true }), undefined, NOW)).toBe('needs-you')
+  expect(rules.statusOf(digest('a', 8 * 24 * 60, { asksYou: true }), undefined, NOW)).toBe('done')
+  // Only when the turn ended on that reply; a running turn is still Working.
+  expect(rules.statusOf(digest('a', 1, { asksYou: true }), live('a', 'busy'), NOW)).toBe('working')
+  expect(rules.statusOf(digest('a', 1, { asksYou: true, endedWith: 'tool' }), undefined, NOW)).toBe('working')
+  // A cloud session done with a reply that asks.
+  expect(rules.statusOf(digest('c', 1, { asksYou: true, isCloud: true, cloudStatus: 'done' }), undefined, NOW)).toBe('needs-you')
+  expect(rules.statusOf(digest('c', 1, { isCloud: true, cloudStatus: 'done' }), undefined, NOW)).toBe('done')
+})
+
+test('order: pinned first; then Needs you, Failed, Working, Done; newest first in each', async () => {
+  const ds = [
+    digest('done-new', 1),
+    digest('working', 3, { endedWith: 'tool' }),
+    digest('asks-old', 9, { asksYou: true }),
+    digest('failed', 4, { endedWith: 'error' }),
+    digest('asks-new', 2, { asksYou: true }),
+    digest('done-old', 5),
+    digest('pin-done', 6),
+    digest('pin-asks', 7, { asksYou: true }),
+  ]
+  const state = rules.togglePin(rules.togglePin(rules.EMPTY_BOARD, 'pin-done'), 'pin-asks')
+  expect(ids(rules.compose(state, ds, [], NOW))).toEqual([
+    'pin-asks', 'pin-done', 'asks-new', 'asks-old', 'failed', 'working', 'done-new', 'done-old',
+  ])
+})
+
+test('past the board size the rest wait behind Show N more; pinned and Needs you always show', async () => {
+  const many = Array.from({ length: 20 }, (_, i) => digest(`s${i}`, i + 1))
+  many.push(digest('ask', 30, { asksYou: true }))
+  const b = rules.compose(rules.EMPTY_BOARD, many, [], NOW)
+  expect(b.tiles.length).toBe(rules.BOARD_SIZE)
+  expect(b.tiles[0]!.id).toBe('ask')
+  expect(b.more).toBe(21 - rules.BOARD_SIZE)
+  const all = rules.compose(rules.EMPTY_BOARD, many, [], NOW, { showAll: true })
+  expect(all.tiles.length).toBe(21)
+  expect(all.more).toBe(0)
+})
+
+test('Add to board puts back what Clear took off, until the next Clear or Refresh', async () => {
+  const ds = [digest('a', 5), digest('b', 4)]
+  const cleared = rules.clear(rules.EMPTY_BOARD, ['a', 'b'], NOW)
+  const off = rules.compose(cleared, ds, [], NOW)
+  expect(ids(off)).toEqual([])
+  expect(off.hidden.map(t => t.id)).toEqual(['b', 'a'])
+  const back = rules.restore(cleared, 'a')
+  const on = rules.compose(back, ds, [], NOW)
+  expect(ids(on)).toEqual(['a'])
+  expect(on.hidden.map(t => t.id)).toEqual(['b'])
+  expect(rules.asBoard(JSON.parse(JSON.stringify(back))).added).toEqual(['a'])
+  expect(rules.clear(back, ['a'], NOW + 1).added).toBeUndefined()
+  expect(rules.refresh(back, ['a', 'b'], NOW + 1).added).toBeUndefined()
+})
+
+test('Add to board shows under Freeze, and Undo of the next Clear brings it back', async () => {
+  const ds = [digest('a', 5), digest('b', 4)]
+  const frozen = rules.toggleFreeze(rules.EMPTY_BOARD, ['a', 'b'], NOW)
+  const cleared = rules.clear(frozen, ['a', 'b'], NOW)
+  expect(ids(rules.compose(cleared, ds, [], NOW))).toEqual([])
+  const back = rules.restore(cleared, 'b')
+  const on = rules.compose(back, ds, [], NOW, { showAll: true })
+  expect(ids(on)).toEqual(['b'])
+  expect(on.more).toBe(0)
+  const again = rules.clear(back, ['b'], NOW + 1)
+  expect(again.added).toBeUndefined()
+  expect(rules.undo(again).added).toEqual(['b'])
+})

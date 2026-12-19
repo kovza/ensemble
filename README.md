@@ -20,20 +20,26 @@ Above the prompt, in every session, a row such as
 `Ensemble · 14 on your board · 2 need you` with an **Open board** button. It
 steps aside while Claude Code shows a survey there.
 
-The board itself is one board of tiles in a grid, filled with your latest 16 sessions.
+The board itself is one board of tiles in a grid, filled with your latest 16
+sessions. When there are more, **Show N more** opens the rest.
 
 Each tile shows:
 
+- A dot, if it changed since you last opened the board
 - The source icon and name (the project folder)
 - The full session title
-- Status: Working, Needs you, Waiting on someone else, Done, or Failed
-- Claude's latest reply, on its own light gray panel. Long replies are
-  clipped to about 7 lines, with a toggle to show all.
+- Status: Working, Needs you, Waiting on someone else, Done, or Failed. Needs
+  you means a question or plan is waiting, or Claude's last reply asks you
+  something (a question, a decision, a merge or a review; for a week)
+- Claude's latest reply, in its own box a shade lighter than the tile, up to
+  three lines, with a toggle to show all
 - How long ago it last changed
-- A Pin control. A pinned tile has a filled orange pin (in the terminal, an
-  orange dot).
+- A Pin control, shown when you point at the tile. A pinned tile keeps its
+  filled pin (in the terminal the pin is always there: ○, or ● when pinned).
 
-Tiles are ordered: pinned first, then Needs you, then newest activity.
+Pinned tiles come first, under **Pinned**, and the rest under **Everything
+else**. In each part, tiles waiting on you come first, then Failed, then
+Working and Waiting, then Done, newest first.
 
 A Project thread that was woken several times has one tile, not one per wake:
 each wake starts a new session with its own transcript, and the newest stands
@@ -56,7 +62,8 @@ Above the grid is a count line, such as
 - **Freeze**: hold new items off the board. Anything that needs you still comes
   in. While frozen, the board shows `Frozen · N new`.
 - **Clear board**: remove every unpinned tile. You can undo it. A cleared item
-  comes back only if it later asks you something.
+  comes back only if it later asks you something, or when you put it back:
+  **Add to board · N** lists them, each with an **Add to board** button.
 
 Option rows and the reply bar are shown but inert, marked "Coming later".
 Ensemble never answers, sends or changes anything.
@@ -105,8 +112,8 @@ drawn, first by Ensemble's own patterns and then by Claude Code's. Of a
 session's folder it keeps only the folder's name, not its path. Nothing from
 a session is stored on disk or written to a log.
 
-**What it writes:** only its own small store (pins, cleared items, Freeze, and
-one undo step): a JSON file Claude Code keeps for each plugin, in
+**What it writes:** only its own small store (pins, cleared and put-back
+items, Freeze, one undo step, and when you last opened the board): a JSON file Claude Code keeps for each plugin, in
 `~/.claude/plugins/store/`, named after the plugin (`ensemble_...json`).
 
 **What it never does:**

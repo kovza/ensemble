@@ -162,6 +162,88 @@ export function wakeThread(row: Row): string | undefined {
   return row.type === 'user' && isMain(row) && typeof content === 'string' ? WAKE_THREAD.exec(content)?.[1] : undefined
 }
 
+// ---- Does a reply end by asking the person for something? ----
+// Every regex below runs on at most ~400 characters, and none has nested or
+// overlapping quantifiers, so each runs in linear time.
+
+const END_CHARS = 400
+const FENCE = /^\s*(?:```|~~~)/
+const LINE_MARKS = /^[\s#>]*(?:[-*+]\s+|\d+[.)]\s+)?/
+const INLINE_CODE = /`[^`]*`/g
+const LINK = /\[([^\]]*)\]\([^)]*\)/g
+const QUOTED = /"[^"]*"|“[^”]*”/g
+const MARKS = /[*_~`]/g
+const SENTENCE_END = /(?<=[.!?])\s+/
+
+// A closing offer that blocks nothing: "Let me know if you'd like changes.", "Happy to help further."
+const SOFT = /^(?:please )?(?:(?:let me know|tell me|ping me|just say|shout) if\b|let me know what you think\b|feel free\b|happy to\b|glad to\b|hope (?:this|that)\b|if you(?:'d| would)? (?:like|want|prefer|need)\b|(?:is there )?anything else\b)/
+
+const ASKS: RegExp[] = [
+  // Waits on the person: "tell me when #5 is merged", "until you tell me", "until you've merged", "let me know which"
+  /\b(?:tell me|let me know) (?:when|once|which|whether)\b/,
+  /\buntil you\b/,
+  /\bonce you(?:'ve| have)? (?:merged?|reviewed?|approved?|confirmed?|decided?|answered|replied|checked|tested|signed off)\b/,
+  // Says it is waiting: "I'll wait for you to say...", "waiting for your answer", "awaiting your approval"
+  /\b(?:wait(?:s|ed|ing)?|await(?:s|ing)?) (?:for |on )?(?:you\b|your (?:answers?|reply|approval|review|decision|go-ahead|confirmation|input|ok|call|sign-off)\b)/,
+  // Asks outright: "should I ...", "do you want ...", "would you like me to ...", "want me to ..."
+  /\b(?:should|shall) i\b/,
+  /\b(?:do|did) you want\b/,
+  /\bwould you (?:like|prefer)\b/,
+  /^want me to\b/,
+  // Asks the person to act: "please merge / review / approve / confirm / run / choose"
+  /\bplease (?:merge|review|approve|confirm|run|choose|pick|decide|check|test|answer|reply|sign off|tell me|let me know (?:when|once|which|whether))\b/,
+  // Hands over a decision: "it needs your decision", "your call", "over to you"
+  /\b(?:needs?|requires?) your (?:decision|approval|review|answer|answers|input|ok|go-ahead|sign-off|confirmation|call)\b/,
+  /(?:^|\b(?:it's|its|it is|that's|that is|this is|entirely|all)) your call\b/,
+  /\b(?:over|up) to you\b/,
+  // The person in the third person, by pronoun only: "until he says ...", "waiting for her answers", "until they merge"
+  /\b(?:until|once|after|when) (?:he|she|they)(?:'s|'ve| has| have)? (?:says?|said|tells?|told|confirms?|confirmed|approves?|approved|reviews?|reviewed|merges?|merged|answers?|answered|repl(?:y|ies|ied)|decides?|decided|chooses?|chose|picks?|picked|signs? off|signed off|gives? the go-ahead)\b/,
+  /\b(?:wait(?:s|ed|ing)?|await(?:s|ing)?) (?:for |on )?(?:him|her)\b/,
+  /\b(?:wait(?:s|ed|ing)?|await(?:s|ing)?) (?:for |on )?(?:them to (?:say|tell|confirm|approve|review|merge|answer|reply|decide|choose|pick)|their (?:answers?|reply|replies|approval|review|decision|go-ahead|confirmation|input|ok))\b/,
+]
+
+/** The reply's last paragraph (at most ~400 chars), with code dropped and markdown marks removed, lowercased. */
+function replyEnd(reply: string): string {
+  const lines: string[] = []
+  let inFence = false
+  for (const line of reply.split('\n')) {
+    if (FENCE.test(line)) {
+      inFence = !inFence
+      lines.push('')
+    } else lines.push(inFence ? '' : line)
+  }
+  const paragraph: string[] = []
+  let size = 0
+  for (let i = lines.length - 1; i >= 0 && size < END_CHARS; i--) {
+    const line = lines[i]!.trim()
+    if (!line) {
+      if (paragraph.length) break
+      continue
+    }
+    paragraph.unshift(line.replace(LINE_MARKS, ''))
+    size += line.length + 1
+  }
+  return paragraph.join(' ').slice(-END_CHARS)
+    .replace(INLINE_CODE, 'code')
+    .replace(LINK, '$1')
+    .replace(QUOTED, '""')
+    .replace(MARKS, '')
+    .replace(/[‘’]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+}
+
+/** The reply ends by asking the person for something: an answer, a decision, a merge or review. */
+export function asksPerson(reply: string): boolean {
+  const sentences = replyEnd(reply).split(SENTENCE_END).filter(Boolean)
+  const hasAsk = (s: string) => ASKS.some((re) => re.test(s))
+  // A trailing soft offer blocks nothing; what came before it still counts.
+  while (sentences.length && SOFT.test(sentences[sentences.length - 1]!) && !hasAsk(sentences[sentences.length - 1]!)) sentences.pop()
+  const end = sentences.join(' ')
+  return end !== '' && (end.endsWith('?') || hasAsk(end))
+}
+
 const SPAWN = /^\s*<relay\b[^>]{0,400}\breason="spawn"/
 
 /** Whether another session started this one (a spawn relay as its own message), as Project threads do. */
@@ -278,6 +360,7 @@ export function parseDigest(id: string, text: string, opts: { isTail?: boolean }
     hasBackgroundWork,
     isAwaitingPeer,
   }
+  if (asksPerson(lastReply)) digest.asksYou = true
   if (cwd !== undefined) digest.cwd = cwd
   if (threadKey !== undefined) digest.threadKey = threadKey
   if (question) digest.question = question

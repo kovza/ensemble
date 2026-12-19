@@ -43,6 +43,8 @@ export type Digest = {
   hasBackgroundWork: boolean
   /** The last thing Claude did was message another session or agent and wait. */
   isAwaitingPeer: boolean
+  /** The latest reply ends by asking the person for something: an answer, a decision, a merge or review. */
+  asksYou?: boolean
   /**
    * The Project thread a woken session belongs to (its wake's `<thread ts>`). Each wake of a
    * thread starts a new session with its own transcript; the board shows one tile per thread.
@@ -95,6 +97,8 @@ export type BoardState = {
   floor: number
   /** Set while frozen: when, and the ids on the board at that moment. */
   frozen?: { at: number; ids: string[] }
+  /** Items put back with "Add to board" after Clear took them off; Clear and Refresh empty it. */
+  added?: string[]
   /** One step of undo for Refresh or Clear. */
   undo?: { action: 'refresh' | 'clear'; at: number; before: Omit<BoardState, 'undo'> }
 }
@@ -111,6 +115,10 @@ declare module 'claude-code' {
       expanded: string[]
       /** Bumped when a cloud conversation finished loading, to redraw the board. */
       loaded: number
+      /** What the person asked the board to show: every item ("Show N more"), the hidden ones ("Add to board"). */
+      view: Shaped<{ showAll: boolean; showHidden: boolean }>
+      /** When the board was opened before this time: items changed since then carry a dot. */
+      seenAt: number
     }
   }
 }

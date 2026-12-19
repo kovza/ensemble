@@ -12,7 +12,7 @@ type E = ElementTable
 let FILL: string | undefined = '#8a7f7014' // tiles
 let CHIP: string | undefined = '#8a7f701f' // chip buttons, user bubbles, reply bar
 let HOVER: string | undefined = '#8a7f7029' // hover highlight
-let PANEL: string | undefined = '#8080801a' // the latest reply: a neutral gray block on the warm tile
+let PANEL: string | undefined = '#ffffff1f' // the latest reply: a shade lighter than its tile
 const FILLS = { FILL, CHIP, HOVER, PANEL }
 
 /** The terminal draws no Svg and no fills: it gets glyphs and plain rows. */
@@ -29,9 +29,8 @@ function useSurface(surface: RenderSurface) {
 }
 const GRAY = 'inactive'
 const ICON = '#8a8580'
-/** Claude's orange: a pin that is set. Svg takes no theme key, so the icon carries the hex. */
-const PIN_ON = 'claude'
-const PIN_ON_HEX = '#d97757'
+/** A pin that is set: filled, in the icons' own neutral gray (Svg takes no theme key). */
+const PIN_ON = 'text'
 
 const STATUS: Record<Status, { label: string; color: string }> = {
   'needs-you': { label: 'Needs you', color: 'warning' },
@@ -53,13 +52,16 @@ const ICONS = {
   eraser: svg('<path d="M9.5 2.5l4 4-6 6h-3l-2-2 7-8zM6 6l4 4M7.5 13.5h6"/>'),
   undo: svg('<path d="M3 6h6.5a3.5 3.5 0 0 1 0 7H6M5.5 3.5L3 6l2.5 2.5"/>'),
   pin: svg('<path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5"/>'),
-  pinned: svg('<path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5" fill="' + PIN_ON_HEX + '" stroke="' + PIN_ON_HEX + '"/>'),
+  pinned: svg('<path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5" fill="' + ICON + '"/>'),
+  plus: svg('<path d="M8 3v10M3 8h10"/>'),
+  more: svg('<path d="M4 6l4 4 4-4"/>'),
+  less: svg('<path d="M4 10l4-4 4 4"/>'),
   board: svg('<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>'),
   back: svg('<path d="M10 3.5L5.5 8l4.5 4.5"/>'),
   close: svg('<path d="M4 4l8 8M12 4l-8 8"/>'),
 } as const
 const GLYPH: Record<keyof typeof ICONS, string> = {
-  terminal: '›', cloud: '☁', refresh: '↻', pause: '‖', play: '▸', eraser: '⌫', undo: '↶', pin: '○', pinned: '●',
+  terminal: '›', cloud: '☁', refresh: '↻', pause: '‖', play: '▸', eraser: '⌫', undo: '↶', pin: '○', pinned: '●', plus: '+', more: '▾', less: '▴',
   board: '▦', back: '‹', close: '×',
 }
 
@@ -80,6 +82,12 @@ export type BoardActions = {
   freeze: () => void
   clear: () => void
   undo: () => void
+  /** Show every item, or the board's usual size again. */
+  showAll: () => void
+  /** Show or hide the items Clear took off. */
+  showHidden: () => void
+  /** "Add to board": put one of those back. */
+  restore: (id: string) => void
   /** Close the conversation beside the board. */
   close: () => void
 }
@@ -162,15 +170,22 @@ function rowsOf(text: string, width: number): number {
   return text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / w)), 0)
 }
 
-const REPLY_LINES = 7
+/** The reply box shows this many lines, so tiles keep a steady height; "Show all" opens the rest. */
+const REPLY_LINES = 3
 /** Offer "Show all" a little early: proportional text can wrap more than the estimate. */
-const SHOW_ALL_AT = 5
+const SHOW_ALL_AT = 2
 
-function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number, act: BoardActions) {
+function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number, seenAt: number, act: BoardActions) {
   const { Box, Text, Button } = E
   const s = STATUS[t.status]
+  const scope = `tile:${t.id}`
+  // Changed since the board was last opened.
+  const isNew = seenAt > 0 && t.changedAt > seenAt
+  // An unpinned pin shows on hover; the terminal has no hover, so it always shows there.
+  const pinBox = PANEL && !t.isPinned ? { display: 'none' as const, hover: { display: 'flex' as const, scope } } : {}
   // The reply panel's own padding takes two more columns where it shows.
-  const isLong = rowsOf(t.lastReply, width - (PANEL ? 8 : 6)) > SHOW_ALL_AT || t.lastReply.length > 400
+  // The reply box's padding and edge take four more columns where it shows.
+  const isLong = rowsOf(t.lastReply, width - (PANEL ? 10 : 6)) > SHOW_ALL_AT || t.lastReply.length > 240
   return (
     <Box
       key={`tile:${t.id}`}
@@ -179,23 +194,34 @@ function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number
       gap={1}
       padding={1}
       backgroundColor={FILL}
+      hover={PANEL ? { scope } : undefined}
     >
       <Box flexDirection="row" alignItems="center" gap={1}>
+        {isNew ? <Text color="suggestion" size="caption">●</Text> : null}
         {t.source === 'cloud' ? icon(E, 'cloud', 'Cloud session') : icon(E, 'terminal', 'Claude Code')}
         <Box flexGrow={1}>
           <Text color={GRAY} wrap="truncate-end">{t.sourceName}</Text>
         </Box>
         <Text color={s.color}>{s.label}</Text>
-        <Button key={`pin:${t.id}`} plain label={t.isPinned ? 'Unpin' : 'Pin'} onPress={() => act.pin(t.id)}>
-          {icon(E, t.isPinned ? 'pinned' : 'pin', t.isPinned ? 'Pinned' : 'Pin')}
-        </Button>
+        <Box {...pinBox}>
+          <Button key={`pin:${t.id}`} plain label={t.isPinned ? 'Unpin' : 'Pin'} onPress={() => act.pin(t.id)}>
+            {icon(E, t.isPinned ? 'pinned' : 'pin', t.isPinned ? 'Pinned' : 'Pin')}
+          </Button>
+        </Box>
       </Box>
       <Button key={`open:${t.id}`} plain label={t.title} onPress={() => act.open(t.id)}>
         <Text weight="semibold">{t.title}</Text>
       </Button>
       {t.question ? drawQuestion(E, `q:${t.id}`, t.question) : null}
       {t.lastReply ? (
-        <Box flexDirection="column" paddingX={PANEL ? 1 : 0} paddingY={PANEL ? 'xs' : 0} backgroundColor={PANEL}>
+        <Box
+          flexDirection="column"
+          paddingX={PANEL ? 1 : 0}
+          paddingY={PANEL ? 'xs' : 0}
+          backgroundColor={PANEL}
+          borderStyle={PANEL ? 'round' : undefined}
+          borderColor={PANEL}
+        >
           <Text maxLines={isExpanded ? undefined : REPLY_LINES}>{t.lastReply}</Text>
           {isLong ? (
             <Button key={`more:${t.id}`} plain label={isExpanded ? 'Show less' : 'Show all'} onPress={() => act.expand(t.id)}>
@@ -213,6 +239,11 @@ export type BoardView = {
   board: Board
   state: BoardState
   expanded: string[]
+  /** The person asked for every item, and for the ones Clear took off. */
+  showAll: boolean
+  showHidden: boolean
+  /** When the board was opened before this time (0: never); newer changes carry a dot. */
+  seenAt: number
   now: number
   readAt: number
   columns: number
@@ -220,12 +251,39 @@ export type BoardView = {
 
 const GAP = 2
 const MIN_TILE = 34
+/** Most hidden items "Add to board" lists at once. */
+const HIDDEN_ROWS = 20
+
+/** The items Clear took off, one row each, with a way back onto the board. */
+function drawHidden(E: E, hidden: Tile[], now: number, act: BoardActions) {
+  const { Box, Text } = E
+  return (
+    <Box flexDirection="column" gap={1}>
+      {hidden.map(t => (
+        <Box key={`hidden:${t.id}`} flexDirection="row" alignItems="center" gap={1}>
+          {chip(E, { key: `add:${t.id}`, icon: 'plus', word: 'Add to board', onPress: () => act.restore(t.id) })}
+          <Box flexShrink={1}>
+            <Text wrap="truncate-end">{t.title}</Text>
+          </Box>
+          <Text color={GRAY} wrap="truncate-end">· {t.sourceName} · {ago(t.changedAt, now)}</Text>
+        </Box>
+      ))}
+    </Box>
+  )
+}
 
 function drawBoard(E: E, v: BoardView, act: BoardActions) {
   const { Box, Text } = E
-  const { tiles, pinned, newCount } = v.board
+  const { tiles, pinned, newCount, more, hidden } = v.board
+  const pinnedTiles = tiles.filter(t => t.isPinned)
+  const others = tiles.filter(t => !t.isPinned)
   const cols = Math.max(1, Math.floor((v.columns + GAP) / (MIN_TILE + GAP)))
   const width = Math.floor((v.columns - GAP * (cols - 1)) / cols)
+  const grid = (list: Tile[], key: string) => (
+    <Box key={key} flexDirection="row" flexWrap="wrap" columnGap={GAP} rowGap={1}>
+      {list.map(t => drawTile(E, t, width, v.expanded.includes(t.id), v.now, v.seenAt, act))}
+    </Box>
+  )
   const frozen = v.state.frozen !== undefined
   const undo = v.state.undo && v.now - v.state.undo.at < 60_000 ? v.state.undo : undefined
 
@@ -250,9 +308,20 @@ function drawBoard(E: E, v: BoardView, act: BoardActions) {
         <Text color={GRAY}>{count}</Text>
         <Box flexDirection="row" gap={1}>{chips.map(c => chip(E, c))}</Box>
       </Box>
-      <Box flexDirection="row" flexWrap="wrap" columnGap={GAP} rowGap={1}>
-        {tiles.map(t => drawTile(E, t, width, v.expanded.includes(t.id), v.now, act))}
-      </Box>
+      {pinnedTiles.length ? <Text color={GRAY} weight="semibold">Pinned</Text> : null}
+      {pinnedTiles.length ? grid(pinnedTiles, 'grid:pinned') : null}
+      {pinnedTiles.length && others.length ? <Text color={GRAY} weight="semibold">Everything else</Text> : null}
+      {others.length ? grid(others, 'grid:rest') : null}
+      {more > 0 || (v.showAll && !v.state.frozen) || hidden.length > 0 ? (
+        <Box flexDirection="row" flexWrap="wrap" gap={1}>
+          {more > 0 ? chip(E, { key: 'more', icon: 'more', word: `Show ${more} more`, onPress: act.showAll }) : null}
+          {v.showAll && !v.state.frozen ? chip(E, { key: 'more', icon: 'less', word: 'Show fewer', onPress: act.showAll }) : null}
+          {hidden.length > 0
+            ? chip(E, { key: 'hidden', icon: v.showHidden ? 'less' : 'plus', word: v.showHidden ? 'Done adding' : `Add to board · ${hidden.length}`, onPress: act.showHidden })
+            : null}
+        </Box>
+      ) : null}
+      {v.showHidden && hidden.length > 0 ? drawHidden(E, hidden.slice(0, HIDDEN_ROWS), v.now, act) : null}
       <Text color={GRAY} size="caption">Ensemble · a concept by kovza</Text>
     </Box>
   )

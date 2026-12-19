@@ -7,9 +7,16 @@ export const EMPTY_BOARD: BoardState = { pins: [], hidden: {}, floor: 0 }
 
 /** With no live process, a turn left mid-way (or a question left open) counts as stopped after this long. */
 const STALE_MS = 10 * 60 * 1000
+/** A reply that asks the person something counts as Needs you for this long. */
+const ASK_FOR_MS = 7 * 24 * 60 * 60 * 1000
 
 export function statusOf(d: Digest, live: Live | undefined, now: number): Status {
-  if (d.cloudStatus) return d.pending !== 'none' ? 'needs-you' : d.cloudStatus
+  // The last turn ended by asking the person: a question, a decision, a merge or review.
+  const asks = d.asksYou === true && d.endedWith === 'reply' && now - d.lastActivityMs < ASK_FOR_MS
+  if (d.cloudStatus) {
+    if (d.pending !== 'none') return 'needs-you'
+    return d.cloudStatus === 'done' && asks ? 'needs-you' : d.cloudStatus
+  }
   const isRecent = now - d.lastActivityMs < STALE_MS
   if (live?.status === 'waiting') return 'needs-you'
   // A question or plan left open counts while its session is open, or was just closed.
@@ -28,7 +35,7 @@ export function statusOf(d: Digest, live: Live | undefined, now: number): Status
     if (live) return 'done' // the session is open and idle: nothing left to do
     return isRecent ? 'working' : 'failed'
   }
-  return 'done'
+  return asks ? 'needs-you' : 'done'
 }
 
 export function baseName(path: string | undefined): string {
@@ -49,16 +56,20 @@ export function toTile(d: Digest, live: Live | undefined, state: BoardState, now
   }
 }
 
-const rank = (t: Tile) => (t.isPinned ? 0 : t.status === 'needs-you' ? 1 : 2)
+const STATUS_RANK: Record<Status, number> = { 'needs-you': 0, failed: 1, working: 2, waiting: 2, done: 3 }
 
-/** Pinned first, then Needs you, then newest activity. */
+/** Pinned first; then, in each part, what waits on the person, what failed, what runs, what is done; newest first. */
 export function order(tiles: Tile[]): Tile[] {
-  return [...tiles].sort((a, b) => rank(a) - rank(b) || b.changedAt - a.changedAt)
+  return [...tiles].sort((a, b) =>
+    Number(b.isPinned) - Number(a.isPinned) || STATUS_RANK[a.status] - STATUS_RANK[b.status] || b.changedAt - a.changedAt)
 }
+
+/** Always on the board, whatever its size: pinned, and anything that needs the person. */
+const isKept = (t: Tile) => t.isPinned || t.status === 'needs-you'
 
 /** Whether an item may be on the board at all, given Clear's floor and hides. */
 function isEligible(t: Tile, state: BoardState): boolean {
-  if (t.isPinned) return true
+  if (t.isPinned || state.added?.includes(t.id)) return true
   const hiddenAt = state.hidden[t.id]
   if (hiddenAt !== undefined) return t.status === 'needs-you' && t.changedAt > hiddenAt
   return t.changedAt > state.floor || (t.status === 'needs-you' && state.floor === 0)
@@ -84,7 +95,15 @@ export function threadIds(digests: Digest[], id: string): string[] {
   return key ? digests.filter(d => d.threadKey === key).map(d => d.id) : [id]
 }
 
-export type Board = { tiles: Tile[]; pinned: number; newCount: number }
+export type Board = {
+  tiles: Tile[]
+  pinned: number
+  newCount: number
+  /** Items past the board's size, shown on asking ("Show N more"). */
+  more: number
+  /** Items Clear took off, newest first, for "Add to board". */
+  hidden: Tile[]
+}
 
 /** What the board shows now. */
 export function compose(
@@ -92,6 +111,7 @@ export function compose(
   digests: Digest[],
   live: Live[],
   now: number,
+  options: { showAll?: boolean } = {},
 ): Board {
   const liveById = new Map(live.map(l => [l.sessionId, l]))
   // A thread is pinned when any of its sessions is: a pin made on an earlier wake carries over.
@@ -102,26 +122,32 @@ export function compose(
   const hasContent = (d: Digest) =>
     pinState.pins.includes(d.id) || d.endedWith !== 'unknown' || d.lastReply !== '' || d.question !== undefined
   const all = order(shown.filter(hasContent).map(d => toTile(d, liveById.get(d.id), pinState, now)))
-  const eligible = all.filter(t => isEligible(t, state))
+  const eligible = all.filter(t => isEligible(t, pinState))
+  const hidden = all.filter(t => !isEligible(t, pinState)).sort((a, b) => b.changedAt - a.changedAt)
 
   let tiles: Tile[]
   let newCount = 0
+  let more = 0
   if (state.frozen) {
     // A thread woken again after Freeze has a new session: the thread is still the one held.
     const threadOf = new Map(digests.filter(d => d.threadKey).map(d => [d.id, d.threadKey]))
     const heldThreads = new Set(state.frozen.ids.map(id => threadOf.get(id)).filter(Boolean))
     const held = new Set(state.frozen.ids)
-    const isHeld = (id: string) => held.has(id) || heldThreads.has(threadOf.get(id))
-    tiles = eligible.filter(t => t.isPinned || t.status === 'needs-you' || isHeld(t.id))
+    const added = new Set(state.added ?? [])
+    // What "Add to board" put back shows too: the person asked for it by name.
+    const isHeld = (id: string) => held.has(id) || added.has(id) || heldThreads.has(threadOf.get(id))
+    tiles = eligible.filter(t => isKept(t) || isHeld(t.id))
     const shown = new Set(tiles.map(t => t.id))
     newCount = eligible.filter(t => !shown.has(t.id) && t.changedAt > state.frozen!.at).length
   } else {
-    // Pinned and Needs you always show; the rest fill up to BOARD_SIZE.
-    const must = eligible.filter(t => rank(t) < 2).length
-    const room = Math.max(0, BOARD_SIZE - must)
-    tiles = [...eligible.filter(t => rank(t) < 2), ...eligible.filter(t => rank(t) === 2).slice(0, room)]
+    // Pinned and Needs you always show; the rest fill up to BOARD_SIZE, or all of them on asking.
+    const rest = eligible.filter(t => !isKept(t))
+    const room = options.showAll ? rest.length : Math.max(0, BOARD_SIZE - (eligible.length - rest.length))
+    const shown = new Set([...eligible.filter(isKept), ...rest.slice(0, room)])
+    tiles = eligible.filter(t => shown.has(t))
+    more = rest.length - Math.min(room, rest.length)
   }
-  return { tiles, pinned: tiles.filter(t => t.isPinned).length, newCount }
+  return { tiles, pinned: tiles.filter(t => t.isPinned).length, newCount, more, hidden }
 }
 
 const withoutUndo = ({ undo: _undo, ...rest }: BoardState) => rest
@@ -158,6 +184,14 @@ export function clear(state: BoardState, shown: string[], now: number): BoardSta
     frozen: state.frozen ? { at: state.frozen.at, ids: [] } : undefined,
     undo: { action: 'clear', at: now, before: withoutUndo(state) },
   }
+}
+
+/** "Add to board": put back an item Clear took off. It stays until the next Clear or Refresh. */
+export function restore(state: BoardState, id: string): BoardState {
+  const hidden = { ...state.hidden }
+  delete hidden[id]
+  const added = [id, ...(state.added ?? []).filter(a => a !== id)].slice(0, 500)
+  return { ...state, hidden, added }
 }
 
 export function toggleFreeze(state: BoardState, shown: string[], now: number): BoardState {
@@ -201,5 +235,6 @@ export function asBoard(value: unknown): BoardState {
     floor: typeof v.floor === 'number' ? v.floor : 0,
     frozen: v.frozen && Array.isArray(v.frozen.ids) ? v.frozen : undefined,
     undo: v.undo,
+    ...(Array.isArray(v.added) ? { added: v.added.filter(a => typeof a === 'string') } : {}),
   }
 }

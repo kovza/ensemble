@@ -16,12 +16,16 @@ const EVERY_MS = 3000
 /** Redraw at least this often, so "Updated just now" and ages stay true. */
 const STALE_MS = 15_000
 const STORE_KEY = 'board'
+/** When the person last opened the board: a time, nothing else. */
+const SEEN_KEY = 'seen'
 
 const feed = atom({ plugin: 'ensemble', key: 'feed' } as const, { digests: [], live: [], readAt: 0 }, { shape: 'feed-1' })
 const board = atom({ plugin: 'ensemble', key: 'board' } as const, rules.EMPTY_BOARD, { shape: 'board-1' })
 const openId = atom({ plugin: 'ensemble', key: 'openId' } as const, '')
 const expanded = atom({ plugin: 'ensemble', key: 'expanded' } as const, [] as string[])
 const loaded = atom({ plugin: 'ensemble', key: 'loaded' } as const, 0)
+const view = atom({ plugin: 'ensemble', key: 'view' } as const, { showAll: false, showHidden: false }, { shape: 'view-1' })
+const seenAt = atom({ plugin: 'ensemble', key: 'seenAt' } as const, 0)
 
 // Module variables start over on a reload; that is fine for these.
 let isReading = false
@@ -87,6 +91,10 @@ async function change($: $, fn: (s: BoardState, now: number) => BoardState) {
  */
 async function openBoard($: $) {
   await update($, openId, () => '')
+  // What changed since the last time the board was opened gets a dot.
+  const [held, now] = await Promise.all([$.store.get(SEEN_KEY).catch(() => undefined), $.clock.now()])
+  const before = typeof (held as { at?: unknown } | undefined)?.at === 'number' ? (held as { at: number }).at : 0
+  await Promise.all([update($, seenAt, () => before), $.store.set(SEEN_KEY, { at: now }).catch(() => undefined)])
   return $.ui.open({ id: BOARD_PANE, title: 'Ensemble', placement: 'full', closeOnEscape: true })
 }
 
@@ -128,6 +136,9 @@ function actions($: $): BoardActions {
         await change($, (s, now) => rules.clear(s, ids, now))
       })()),
     undo: () => quietly(change($, s => rules.undo(s))),
+    showAll: () => quietly(update($, view, v => ({ ...v, showAll: !v.showAll }))),
+    showHidden: () => quietly(update($, view, v => ({ ...v, showHidden: !v.showHidden }))),
+    restore: id => quietly(change($, s => rules.restore(s, id))),
   }
 }
 
@@ -198,21 +209,28 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: BOARD_PANE }, async ($, e) => {
     const E = $.ui.resolve(e)
-    const [f, state, open, id] = await Promise.all([read($, feed), read($, board), read($, expanded), read($, openId)])
+    const [f, state, open, id, asked, seen] =
+      await Promise.all([read($, feed), read($, board), read($, expanded), read($, openId), read($, view), read($, seenAt)])
     await read($, loaded) // redraw when a cloud conversation lands
     const now = await $.clock.now()
-    const view = {
-      board: rules.compose(rules.asBoard(state), f.digests, f.live, now),
+    const shown = {
+      board: rules.compose(rules.asBoard(state), f.digests, f.live, now, { showAll: asked.showAll }),
       state: rules.asBoard(state),
       expanded: open,
+      showAll: asked.showAll,
+      showHidden: asked.showHidden,
+      seenAt: seen,
       now,
       readAt: f.readAt,
       columns: e.props.bodyColumns ?? e.viewport?.columns ?? 80,
     }
     // Minimized to a small widget on the desktop app: the summary, not the grid.
-    if (e.props.placement === 'widget') return drawBand(E, e.surface, bandOf(view.board.tiles, f.readAt), () => quietly(openBoard($)))
+    if (e.props.placement === 'widget') {
+      const { tiles } = rules.compose(shown.state, f.digests, f.live, now) // the same count as the row above the prompt
+      return drawBand(E, e.surface, bandOf(tiles, f.readAt), () => quietly(openBoard($)))
+    }
     const digest = id ? f.digests.find(d => d.id === id) : undefined
-    return drawScreen(E, e.surface, view, actions($), digest ? await chatOf($, digest, now) : undefined)
+    return drawScreen(E, e.surface, shown, actions($), digest ? await chatOf($, digest, now) : undefined)
   })
 }
 
