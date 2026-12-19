@@ -32,10 +32,19 @@ const lives = new Map<string, Stamp & { live?: Live }>()
 const heads = new Map<string, Digest>() // a file's start does not change
 const paths = new Map<string, string>()
 
+/**
+ * The configuration folder (normally ~/.claude, or wherever CLAUDE_CONFIG_DIR
+ * points): the one holding this session's own transcript,
+ * `<root>/projects/<project>/<session>.jsonl`. Undefined for any other shape.
+ */
+export function rootOf(transcriptPath: string): string | undefined {
+  return /^(.+)\/projects\/[^/]+\/[^/]+\.jsonl$/.exec(transcriptPath.replace(/\\/g, '/'))?.[1]
+}
+
 async function configRoot($: $): Promise<string> {
-  const { configRoot } = await $.session.info()
-  if (!configRoot) throw new Error('Claude Code did not say where its configuration folder is')
-  return configRoot.replace(/\\/g, '/').replace(/\/+$/, '')
+  const root = rootOf((await $.session.info()).transcriptPath)
+  if (!root) throw new Error('this session keeps no transcript, so its configuration folder is unknown')
+  return root
 }
 
 const join = (...parts: string[]) => parts.join('/')

@@ -13,7 +13,9 @@ row above the prompt, and the board itself in a full-window pane.
    - `<config root>/sessions/*.json` (live status of running sessions). Never a
      `*.key` file or anything else in that folder.
    - `<config root>/projects/<project>/<session>.jsonl` (transcripts).
-   `<config root>` is `$.session.info().configRoot`, normally `~/.claude`.
+   `<config root>` is the folder that holds this session's own transcript
+   (`rootOf($.session.info().transcriptPath)`), normally `~/.claude`. Not
+   `info().configRoot`: that names a project settings folder and is often absent.
    Every file read goes through `readable()` in `hooks/sources.ts`, which
    refuses any other path. The only other disk access is listing the names in
    `sessions/` and `projects/` (no content, links not followed), and `.key`

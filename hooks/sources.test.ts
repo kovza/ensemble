@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 import type { Digest } from '../types'
-import { cleanDigest, cleanMessages, maskCacheChars, startTail, takeBytes, type Tail } from './sources'
+import { cleanDigest, cleanMessages, maskCacheChars, readFeed, rootOf, startTail, takeBytes, type Tail } from './sources'
 
 const enc = new TextEncoder()
 const row = (n: number, text: string) => JSON.stringify({ n, text }) + '\n'
@@ -79,4 +79,54 @@ test('the same text masked twice at once is counted once in the cache', async ()
   const before = maskCacheChars()
   await cleanMessages(fake, [{ role: 'user', text }, { role: 'user', text }])
   expect(maskCacheChars() - before).toBe(2 * text.length) // the original and its masked copy, once
+})
+
+test('the configuration folder is the one holding this session\'s own transcript', async () => {
+  expect(rootOf('/home/someone/.claude/projects/-home-someone-app/abc.jsonl')).toBe('/home/someone/.claude')
+  // A session started with no folder still keeps its transcript under projects/.
+  expect(rootOf('/home/someone/.claude/projects/-home-someone-scratch-1/abc.jsonl')).toBe('/home/someone/.claude')
+  expect(rootOf('/data/cfg/projects/projects/abc.jsonl')).toBe('/data/cfg')
+  expect(rootOf('C:\\Users\\someone\\.claude\\projects\\-app\\abc.jsonl')).toBe('C:/Users/someone/.claude')
+  for (const odd of ['', 'abc.jsonl', '/home/someone/.claude/projects/abc.jsonl', '/x/projects/p/sub/abc.jsonl', '/x/projects/p/abc.json']) {
+    expect(rootOf(odd)).toBe(undefined)
+  }
+})
+
+test('sessions load with no configRoot, as in a desktop session with no folder', async () => {
+  const root = '/home/someone/.claude'
+  const rows = [
+    { type: 'user', cwd: '/home/someone/work/demo', timestamp: '2026-01-01T00:00:00Z', message: { role: 'user', content: 'Fix the build' } },
+    { type: 'assistant', cwd: '/home/someone/work/demo', timestamp: '2026-01-01T00:00:01Z', uuid: 'u1', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'The build is fixed.' }] } },
+  ]
+  const files: Record<string, string> = {
+    [`${root}/projects/-home-someone-work-demo/s1.jsonl`]: rows.map(r => JSON.stringify(r)).join('\n') + '\n',
+  }
+  const dirs: Record<string, { name: string; kind: 'file' | 'dir'; size: number; mtimeMs: number }[]> = {
+    [`${root}/sessions`]: [],
+    [`${root}/projects`]: [{ name: '-home-someone-work-demo', kind: 'dir', size: 0, mtimeMs: 1 }],
+    [`${root}/projects/-home-someone-work-demo`]: [{ name: 's1.jsonl', kind: 'file', size: files[`${root}/projects/-home-someone-work-demo/s1.jsonl`]!.length, mtimeMs: 2 }],
+  }
+  const touched: string[] = []
+  // A stand-in for the mod's $: what one pass reads. session.info has no configRoot, as on the desktop app.
+  const fake = {
+    session: {
+      info: async () => ({ transcriptPath: `${root}/projects/-home-someone-scratch-1/me.jsonl`, isVerified: false }),
+      redact: async (text: string) => text,
+    },
+    clock: { now: async () => 1_000, sleep: () => new Promise<void>(() => undefined) },
+    tool: { list: async () => [] },
+    fs: {
+      list: async (dir: string) => { touched.push(dir); return dirs[dir] ?? [] },
+      read: async (path: string, o?: { offset?: number; length?: number }) => {
+        touched.push(path)
+        const text = files[path] ?? ''
+        const at = o?.offset ?? 0
+        return text.slice(at, o?.length === undefined ? undefined : at + o.length)
+      },
+    },
+  } as unknown as EngineInterface
+  const { digests } = await readFeed(fake, [])
+  expect(digests.map(d => d.id)).toEqual(['s1'])
+  expect(digests[0]?.lastReply).toBe('The build is fixed.')
+  expect(touched.every(p => p.startsWith(`${root}/sessions`) || p.startsWith(`${root}/projects`))).toBe(true)
 })
