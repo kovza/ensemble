@@ -247,7 +247,7 @@ function drawBoard(E: E, v: BoardView, act: BoardActions) {
       <Box flexDirection="row" flexWrap="wrap" columnGap={GAP} rowGap={1}>
         {tiles.map(t => drawTile(E, t, width, v.expanded.includes(t.id), v.now, act))}
       </Box>
-      <Text color={GRAY} size="caption">Ensemble · a concept by harshajayawilal</Text>
+      <Text color={GRAY} size="caption">Ensemble · a concept by kovza</Text>
     </Box>
   )
 }

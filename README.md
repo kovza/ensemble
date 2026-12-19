@@ -8,7 +8,7 @@ shows how many are on your board and how many need you; **Open board** (or
 terminal, its fullscreen layout). It works in the Claude Code
 desktop app and in the terminal.
 
-Ensemble is a concept by harshajayawilal. This first version is read-only and
+Ensemble is a concept by kovza. This first version is read-only and
 shows Claude Code sessions only, on this computer and in the cloud; other
 sources may come later.
 
@@ -128,7 +128,7 @@ The code is small enough to check yourself:
 **In a terminal Claude Code session**, at the prompt:
 
 ```
-/plugin install ensemble --marketplace harshajayawilal/ensemble
+/plugin install ensemble --marketplace kovza/ensemble
 ```
 
 Answer `y` to add the marketplace, then pick a scope. User scope is first;
@@ -137,12 +137,12 @@ press Enter.
 **From a shell:**
 
 ```
-claude plugin install ensemble --marketplace harshajayawilal/ensemble
+claude plugin install ensemble --marketplace kovza/ensemble
 ```
 
 **In the desktop app** (where `/plugin` doesn't run): click **+** next to the
 prompt box, then **Plugins**, then **Add marketplace** with
-`harshajayawilal/ensemble`, then **Add plugin**.
+`kovza/ensemble`, then **Add plugin**.
 
 Then start or continue a session. Press **Open board** in the row above the
 prompt, or type `/ensemble`.
