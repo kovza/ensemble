@@ -129,15 +129,23 @@ test('the latest reply sits in its own lighter box, up to three lines', async ($
   await ui.unmount()
 })
 
-test('pins: an unpinned pin shows on hover, a pinned one stays, filled and neutral, under a Pinned heading', async ($, on) => {
+test('pins: every tile shows its pin, outline until pinned, then filled and neutral under a Pinned heading', async ($, on) => {
   seedFeed(on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  // An unpinned pin's box is drawn hidden (its tile's hover shows it; a test sees no hover props).
+  const pins = async (alt: string) => (await ui.findAll({ type: 'Svg' })).filter(b => b.props.alt === alt).length
   const hiddenBoxes = async () => (await ui.findAll({ type: 'Box' })).filter(b => b.props.display === 'none').length
-  const before = await hiddenBoxes()
+  // One pin per tile: as many as there are tiles (each drawn on the tile fill).
+  const tiles = (await ui.findAll({ type: 'Box' })).filter(b => b.props.backgroundColor === '#8a7f7014').length
+  expect(tiles).toBeGreaterThan(1)
+  expect(await pins('Pin')).toBe(tiles)
+  expect(await pins('Pinned')).toBe(0)
+  const hidden = await hiddenBoxes()
   expect(await ui.find({ type: 'Text', text: /^Pinned$/ })).toBeUndefined()
   await ui.press({ key: 'pin:login' })
-  expect(await hiddenBoxes()).toBe(before - 1)
+  // Pinning swaps one outline pin for a filled one; no pin is ever drawn hidden.
+  expect(await pins('Pin')).toBe(tiles - 1)
+  expect(await pins('Pinned')).toBe(1)
+  expect(await hiddenBoxes()).toBe(hidden)
   const pinned = (await ui.findAll({ type: 'Svg' })).find(b => b.props.alt === 'Pinned')
   expect(String(pinned?.props.source)).not.toContain('#d97757')
   expect(await ui.find({ type: 'Text', text: /^Pinned$/ })).toBeDefined()
@@ -146,7 +154,7 @@ test('pins: an unpinned pin shows on hover, a pinned one stays, filled and neutr
   expect((await ui.findAll({ type: 'Box' })).some(b => String(b.props.backgroundColor).startsWith('#d97757'))).toBe(false)
   await ui.press({ key: 'pin:login' })
   await ui.unmount()
-  // The terminal has no hover: the pin is always there, and filled when set.
+  // The terminal: ○ on every tile, ● when pinned.
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await term.find({ type: 'Text', text: /^○$/ })).toBeDefined()
   await term.press({ key: 'pin:login' })

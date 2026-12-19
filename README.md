@@ -34,8 +34,8 @@ Each tile shows:
 - Claude's latest reply, in its own box a shade lighter than the tile, up to
   three lines, with a toggle to show all
 - How long ago it last changed
-- A Pin control, shown when you point at the tile. A pinned tile keeps its
-  filled pin (in the terminal the pin is always there: ○, or ● when pinned).
+- A pin on every tile: an outline pin, filled once pinned (in the terminal,
+  ○, or ● when pinned).
 
 Pinned tiles come first, under **Pinned**, and the rest under **Everything
 else**. In each part, tiles waiting on you come first, then Failed, then

@@ -29,7 +29,7 @@ function useSurface(surface: RenderSurface) {
 }
 const GRAY = 'inactive'
 const ICON = '#8a8580'
-/** A pin that is set: filled, in the icons' own neutral gray (Svg takes no theme key). */
+/** The terminal's set pin (●) in the main text color. Elsewhere the pinned Svg is filled with ICON. */
 const PIN_ON = 'text'
 
 const STATUS: Record<Status, { label: string; color: string }> = {
@@ -178,12 +178,8 @@ const SHOW_ALL_AT = 2
 function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number, seenAt: number, act: BoardActions) {
   const { Box, Text, Button } = E
   const s = STATUS[t.status]
-  const scope = `tile:${t.id}`
   // Changed since the board was last opened.
   const isNew = seenAt > 0 && t.changedAt > seenAt
-  // An unpinned pin shows on hover; the terminal has no hover, so it always shows there.
-  const pinBox = PANEL && !t.isPinned ? { display: 'none' as const, hover: { display: 'flex' as const, scope } } : {}
-  // The reply panel's own padding takes two more columns where it shows.
   // The reply box's padding and edge take four more columns where it shows.
   const isLong = rowsOf(t.lastReply, width - (PANEL ? 10 : 6)) > SHOW_ALL_AT || t.lastReply.length > 240
   return (
@@ -194,7 +190,6 @@ function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number
       gap={1}
       padding={1}
       backgroundColor={FILL}
-      hover={PANEL ? { scope } : undefined}
     >
       <Box flexDirection="row" alignItems="center" gap={1}>
         {isNew ? <Text color="suggestion" size="caption">●</Text> : null}
@@ -203,11 +198,10 @@ function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number
           <Text color={GRAY} wrap="truncate-end">{t.sourceName}</Text>
         </Box>
         <Text color={s.color}>{s.label}</Text>
-        <Box {...pinBox}>
-          <Button key={`pin:${t.id}`} plain label={t.isPinned ? 'Unpin' : 'Pin'} onPress={() => act.pin(t.id)}>
-            {icon(E, t.isPinned ? 'pinned' : 'pin', t.isPinned ? 'Pinned' : 'Pin')}
-          </Button>
-        </Box>
+        {/* Always there: an outline pin, or a filled one once pinned. */}
+        <Button key={`pin:${t.id}`} plain label={t.isPinned ? 'Unpin' : 'Pin'} onPress={() => act.pin(t.id)}>
+          {icon(E, t.isPinned ? 'pinned' : 'pin', t.isPinned ? 'Pinned' : 'Pin')}
+        </Button>
       </Box>
       <Button key={`open:${t.id}`} plain label={t.title} onPress={() => act.open(t.id)}>
         <Text weight="semibold">{t.title}</Text>
