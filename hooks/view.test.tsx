@@ -455,3 +455,12 @@ test('Clear board leaves the list of what is off the board folded', async ($, on
   expect(await ui.find({ type: 'Text', text: /^Removed from your board$/ })).toBeUndefined()
   await ui.unmount()
 })
+
+test('the footer names the repo on every surface', async ($, on) => {
+  seedFeed(on)
+  for (const surface of ['terminal', 'vscode', 'desktop', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: /^Ensemble · github\.com\/kovza\/ensemble$/ })).toBeDefined()
+    await ui.unmount()
+  }
+})

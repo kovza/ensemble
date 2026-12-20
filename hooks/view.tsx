@@ -370,7 +370,7 @@ function drawBoard(E: E, v: BoardView, act: BoardActions) {
         </Box>
       ) : null}
       {v.showHidden && hidden.length > 0 ? drawHidden(E, hidden, v.now, act) : null}
-      <Text color={GRAY} size="caption">Ensemble · a concept by kovza</Text>
+      <Text color={GRAY} size="caption">Ensemble · github.com/kovza/ensemble</Text>
     </Box>
   )
 }
