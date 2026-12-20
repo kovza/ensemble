@@ -225,3 +225,12 @@ test('Add to board shows under Freeze, and Undo of the next Clear brings it back
   expect(again.added).toBeUndefined()
   expect(rules.undo(again).added).toEqual(['b'])
 })
+
+test('a one-off run a program started stays off the board unless pinned or added back', async () => {
+  const ds = [digest('a', 2), digest('p', 1, { isScripted: true, pending: 'question' })]
+  const b = rules.compose(rules.EMPTY_BOARD, ds, [], NOW)
+  expect(ids(b)).toEqual(['a'])
+  expect(b.hidden.map(t => t.id)).toEqual(['p'])
+  expect(ids(rules.compose(rules.togglePin(rules.EMPTY_BOARD, 'p'), ds, [], NOW))).toContain('p')
+  expect(ids(rules.compose(rules.restore(rules.EMPTY_BOARD, 'p'), ds, [], NOW))).toContain('p')
+})

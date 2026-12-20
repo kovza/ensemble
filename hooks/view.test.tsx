@@ -163,6 +163,27 @@ test('pins: every tile shows its pin, outline until pinned, then filled and neut
   await term.unmount()
 })
 
+test('a long title stays inside its tile, two lines at most, and the pin keeps its place', async ($, on) => {
+  seedFeed(on, [digest('long', { title: 'Build the whole board, '.repeat(12) })])
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const title = await ui.find({ type: 'Text', text: /^Build the whole board/ })
+  expect(title?.props.maxLines).toBe(2)
+  // On the desktop app the title sits in a card as wide as the tile's inside, so it wraps there.
+  const boxes = await ui.findAll({ type: 'Box' })
+  const tile = boxes.find(b => b.props.backgroundColor === '#8a7f7014')
+  expect(boxes.some(b => typeof b.props.width === 'number' && b.props.width === (tile?.props.width as number) - 2)).toBe(true)
+  // Elsewhere the title Text is drawn in place, two lines at most.
+  for (const surface of ['terminal', 'vscode'] as const) {
+    const other = await $.ui.mount({ ...PANE, surface })
+    expect((await other.find({ type: 'Text', text: /^Build the whole board/ }))?.props.maxLines).toBe(2)
+    await other.unmount()
+  }
+  // The folder name gives way; the status and the pin do not.
+  expect(boxes.filter(b => b.props.flexShrink === 0).length).toBeGreaterThanOrEqual(2)
+  expect(boxes.some(b => b.props.flexShrink === 1 && b.props.minWidth === 0)).toBe(true)
+  await ui.unmount()
+})
+
 test('a long board shows its newest 16, and Show N more opens the rest', async ($, on) => {
   seedFeed(on, Array.from({ length: 20 }, (_, i) => digest(`s${i}`, { lastActivityMs: NOW - (i + 1) * 60_000 })))
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })

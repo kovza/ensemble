@@ -327,3 +327,21 @@ test('reminder blocks come out in linear time, and an unclosed one stays', async
   typedText(row(odd))
   expect(Date.now() - started).toBeLessThan(200)
 })
+
+test('a one-off run a program started is marked scripted; a session a person typed in is not', async () => {
+  const program = { entrypoint: 'sdk-cli', turnOrigin: 'sdk', promptSource: 'sdk' }
+  expect(parseDigest('p', jsonl(user('Reply with OK.', program), asst('m1', [say('OK')]))).isScripted).toBe(true)
+  // The same entry point driven by a person, as an app hosting Claude Code sends typed prompts.
+  const person = { entrypoint: 'sdk-cli', turnOrigin: 'human', promptSource: 'sdk', origin: { kind: 'human' } }
+  expect(parseDigest('h', jsonl(user('Fix it', person), asst('m1', [say('Done')]))).isScripted).toBeUndefined()
+  // A person came in later.
+  const joined = jsonl(user('Run it', program), asst('m1', [say('Ran')]), user('Now this', person), asst('m2', [say('OK')]))
+  expect(parseDigest('j', joined).isScripted).toBeUndefined()
+  expect(parseDigest('c', jsonl(user('Fix it', { entrypoint: 'cli' }), asst('m1', [say('Done')]))).isScripted).toBeUndefined()
+  // A wake or a spawn starts a Project thread's session, never a script's, however it is marked.
+  const wake = '<wake reason="mention">\n<thread ts="t-1">\nnote\n</thread>\n</wake>'
+  expect(parseDigest('w', jsonl(user(wake, program), asst('m1', [say('On it')]))).isScripted).toBeUndefined()
+  const spawn = '<relay from="x" reason="spawn">\nStart the work\n</relay>'
+  expect(parseDigest('s', jsonl(user(spawn, program), asst('m1', [say('Started')]))).isScripted).toBeUndefined()
+  expect(parseDigest('t', jsonl(user('Run', { ...program, textNotTyped: true }), asst('m1', [say('Ran')]))).isScripted).toBeUndefined()
+})

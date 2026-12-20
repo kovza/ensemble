@@ -53,6 +53,7 @@ export function toTile(d: Digest, live: Live | undefined, state: BoardState, now
     changedAt: Math.max(d.lastActivityMs, live?.updatedAt ?? 0),
     isPinned: state.pins.includes(d.id),
     question: d.question,
+    ...(d.isScripted ? { isScripted: true } : {}),
   }
 }
 
@@ -70,6 +71,8 @@ const isKept = (t: Tile) => t.isPinned || t.status === 'needs-you'
 /** Whether an item may be on the board at all, given Clear's floor and hides. */
 function isEligible(t: Tile, state: BoardState): boolean {
   if (t.isPinned || state.added?.includes(t.id)) return true
+  // A one-off run a program started (`claude -p`) is not the person's work: Add to board brings it back.
+  if (t.isScripted) return false
   const hiddenAt = state.hidden[t.id]
   if (hiddenAt !== undefined) return t.status === 'needs-you' && t.changedAt > hiddenAt
   return t.changedAt > state.floor || (t.status === 'needs-you' && state.floor === 0)

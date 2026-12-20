@@ -300,6 +300,15 @@ export function threadIn(slice: string): string | undefined {
   return undefined
 }
 
+/** A prompt row a program sent, not a person: Claude Code's own marks on a `claude -p` run's prompt. */
+function isProgramPrompt(row: Row): boolean {
+  return row.type === 'user' && isMain(row) && row.entrypoint === 'sdk-cli' && row.turnOrigin === 'sdk' && row.origin === undefined
+}
+/** A prompt row a person sent: marked human, or typed. */
+function isPersonPrompt(row: Row): boolean {
+  return row.type === 'user' && (row.origin?.kind === 'human' || row.promptSource === 'typed' || row.turnOrigin === 'human')
+}
+
 export function parseDigest(id: string, text: string, opts: { isTail?: boolean } = {}): Digest {
   const rows = parseRows(text, opts.isTail)
   const main = rows.filter(isMain)
@@ -312,8 +321,13 @@ export function parseDigest(id: string, text: string, opts: { isTail?: boolean }
   let cwd: string | undefined
   let threadKey: string | undefined
   let lastActivityMs = 0
+  let firstPromptRow: Row | undefined
+  let hasPerson = false
   for (const row of rows) {
     threadKey ??= wakeThread(row)
+    if (!firstPromptRow && row.type === 'user' && isMain(row) && !row.isMeta && !row.toolUseResult && row.message?.role === 'user' &&
+      !blocks(row).some(b => b.type === 'tool_result')) firstPromptRow = row
+    if (isPersonPrompt(row)) hasPerson = true
     if (row.type === 'custom-title' && typeof row.customTitle === 'string' && row.customTitle.trim()) customTitle = row.customTitle.trim()
     if (row.type === 'ai-title' && typeof row.aiTitle === 'string' && row.aiTitle.trim()) aiTitle = row.aiTitle.trim()
     if ((row.type === 'user' || row.type === 'assistant') && typeof row.cwd === 'string') cwd = row.cwd
@@ -382,6 +396,11 @@ export function parseDigest(id: string, text: string, opts: { isTail?: boolean }
     isAwaitingPeer,
   }
   if (asksPerson(lastReply)) digest.asksYou = true
+  // Read from a tail, the first prompt here is a later one: the caller checks the file's start too.
+  // Only a prompt a program typed: a wake, a spawn or a peer's message starts a thread or a task, not a script.
+  if (firstPromptRow && isProgramPrompt(firstPromptRow) && isRealUserPrompt(firstPromptRow) && !threadKey && !hasPerson) {
+    digest.isScripted = true
+  }
   if (cwd !== undefined) digest.cwd = cwd
   if (threadKey !== undefined) digest.threadKey = threadKey
   if (question) digest.question = question

@@ -27,7 +27,7 @@ Each tile shows:
 
 - A dot, if it changed since you last opened the board
 - The source icon and name (the project folder)
-- The full session title
+- The session title, wrapped inside the tile (two lines at most)
 - Status: Working, Needs you, Waiting on someone else, Done, or Failed. Needs
   you means a question or plan is waiting, or Claude's last reply asks you
   something (a question, a decision, a merge or a review; for a week)
@@ -40,6 +40,11 @@ Each tile shows:
 Pinned tiles come first, under **Pinned**, and the rest under **Everything
 else**. In each part, tiles waiting on you come first, then Failed, then
 Working and Waiting, then Done, newest first.
+
+One-off runs a program started with `claude -p`, where no person typed a
+prompt, are left off the board unless pinned; **Add to board** brings one
+back. Claude Code marks each prompt with where it came from, and that mark
+decides, not the text.
 
 A Project thread that was woken several times has one tile, not one per wake:
 each wake starts a new session with its own transcript, and the newest stands

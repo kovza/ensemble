@@ -175,6 +175,42 @@ test('a long woken session takes its thread from its first wake when the end nam
   expect(digests[0]?.threadKey).toBe('thread-1')
 })
 
+test('a long run is a program\'s only when its very first prompt was: the start is read to tell', async () => {
+  const root = '/home/someone/.claude'
+  const dir = `${root}/projects/-home-someone-work-demo`
+  const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString()
+  const program = { entrypoint: 'sdk-cli', turnOrigin: 'sdk', promptSource: 'sdk' }
+  const prompt = (extra: object, s: number) => ({ type: 'user', cwd: '/home/someone/work/demo', timestamp: at(s), message: { role: 'user', content: 'Go on' }, ...extra })
+  const filler = Array.from({ length: 500 }, (_, i) => ({
+    type: 'assistant', cwd: '/home/someone/work/demo', timestamp: at(i + 2), uuid: `u${i}`,
+    message: { id: `m${i}`, role: 'assistant', content: [{ type: 'text', text: 'Working through the list. '.repeat(40) }] },
+  }))
+  const end = [prompt(program, 900), { ...filler[0]!, uuid: 'last', timestamp: at(901), message: { id: 'mz', role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } }]
+  // Each case its own file: the start of a file is kept once read.
+  const feedOf = async (name: string, first: object) => {
+    const text = [prompt(first, 1), ...filler, ...end].map(r => JSON.stringify(r)).join('\n') + '\n'
+    expect(text.length > 384 * 1024).toBe(true)
+    const fake = {
+      session: { info: async () => ({ transcriptPath: `${root}/projects/-home-someone-scratch-3/me.jsonl`, isVerified: false }), redact: async (t: string) => t },
+      clock: { now: async () => 1_000, sleep: () => new Promise<void>(() => undefined) },
+      tool: { list: async () => [] },
+      fs: {
+        list: async (d: string) =>
+          d === `${root}/projects` ? [{ name: '-home-someone-work-demo', kind: 'dir', size: 0, mtimeMs: 1 }]
+            : d === dir ? [{ name: `${name}.jsonl`, kind: 'file', size: text.length, mtimeMs: 2 }] : [],
+        read: async (_p: string, o?: { offset?: number; length?: number }) => {
+          const from = o?.offset ?? 0
+          return text.slice(from, o?.length === undefined ? undefined : from + o.length)
+        },
+      },
+    } as unknown as EngineInterface
+    return (await readFeed(fake, [])).digests[0]
+  }
+  // Its end alone looks like a program's; a person started it, so it stays.
+  expect((await feedOf('r1', { origin: { kind: 'human' }, turnOrigin: 'human' }))?.isScripted).toBeUndefined()
+  expect((await feedOf('r2', program))?.isScripted).toBe(true)
+})
+
 test('the first session of a thread, spawned and named only by a later wake deep inside, joins its thread', async () => {
   const root = '/home/someone/.claude'
   const dir = `${root}/projects/-home-someone-work-demo`

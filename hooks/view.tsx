@@ -17,10 +17,13 @@ const FILLS = { FILL, CHIP, HOVER, PANEL }
 
 /** The terminal draws no Svg and no fills: it gets glyphs and plain rows. */
 let hasSvg = true
+/** The surface being drawn. */
+let SURFACE: RenderSurface = 'desktop'
 
 /** Set up for the surface being drawn. */
 function useSurface(surface: RenderSurface) {
   const hasFills = surface !== 'terminal'
+  SURFACE = surface
   hasSvg = hasFills
   FILL = hasFills ? FILLS.FILL : undefined
   CHIP = hasFills ? FILLS.CHIP : undefined
@@ -174,6 +177,7 @@ function rowsOf(text: string, width: number): number {
 const REPLY_LINES = 3
 /** Offer "Show all" a little early: proportional text can wrap more than the estimate. */
 const SHOW_ALL_AT = 2
+const TITLE_LINES = 2
 
 function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number, seenAt: number, act: BoardActions) {
   const { Box, Text, Button } = E
@@ -194,17 +198,28 @@ function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number
       <Box flexDirection="row" alignItems="center" gap={1}>
         {isNew ? <Text color="suggestion" size="caption">●</Text> : null}
         {t.source === 'cloud' ? icon(E, 'cloud', 'Cloud session') : icon(E, 'terminal', 'Claude Code')}
-        <Box flexGrow={1}>
+        {/* The folder name gives way to the status and the pin, which keep their place on the right. */}
+        <Box flexGrow={1} flexShrink={1} minWidth={0}>
           <Text color={GRAY} wrap="truncate-end">{t.sourceName}</Text>
         </Box>
-        <Text color={s.color}>{s.label}</Text>
+        <Box flexShrink={0}>
+          <Text color={s.color}>{s.label}</Text>
+        </Box>
         {/* Always there: an outline pin, or a filled one once pinned. */}
-        <Button key={`pin:${t.id}`} plain label={t.isPinned ? 'Unpin' : 'Pin'} onPress={() => act.pin(t.id)}>
-          {icon(E, t.isPinned ? 'pinned' : 'pin', t.isPinned ? 'Pinned' : 'Pin')}
-        </Button>
+        <Box flexShrink={0}>
+          <Button key={`pin:${t.id}`} plain label={t.isPinned ? 'Unpin' : 'Pin'} onPress={() => act.pin(t.id)}>
+            {icon(E, t.isPinned ? 'pinned' : 'pin', t.isPinned ? 'Pinned' : 'Pin')}
+          </Button>
+        </Box>
       </Box>
+      {/* Two lines at most. The desktop app draws a plain Button at its text's own width, so there the
+          title is a card as wide as the tile's inside; elsewhere the Text is drawn in place and wraps. */}
       <Button key={`open:${t.id}`} plain label={t.title} onPress={() => act.open(t.id)}>
-        <Text weight="semibold">{t.title}</Text>
+        {SURFACE === 'desktop' ? (
+          <Box width={Math.max(1, width - 2)}>
+            <Text weight="semibold" maxLines={TITLE_LINES}>{t.title}</Text>
+          </Box>
+        ) : <Text weight="semibold" maxLines={TITLE_LINES}>{t.title}</Text>}
       </Button>
       {t.question ? drawQuestion(E, `q:${t.id}`, t.question) : null}
       {t.lastReply ? (

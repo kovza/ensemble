@@ -226,7 +226,10 @@ async function digestOf($: $, f: File): Promise<Digest> {
   }
 
   let isDeferred = false // a search for its thread waits for a later pass
-  if (offset > 0 && ((digest.titleFrom !== 'custom' && digest.titleFrom !== 'ai') || !digest.threadKey)) {
+  // A run is a program's only when its very first prompt was, so a tail alone cannot say.
+  const needsStart = offset > 0 && digest.isScripted === true
+  let startScripted = false
+  if (offset > 0 && ((digest.titleFrom !== 'custom' && digest.titleFrom !== 'ai') || !digest.threadKey || needsStart)) {
     // The tail holds no set title, and a prompt there is a later one: the first prompt names the session.
     // The first wake, near the start, names the thread when no later one is in the tail.
     let held = heads.get(f.id)
@@ -236,6 +239,7 @@ async function digestOf($: $, f: File): Promise<Digest> {
       heads.set(f.id, held)
     }
     const head = held.digest
+    startScripted = head.isScripted === true
     if (digest.titleFrom !== 'custom' && digest.titleFrom !== 'ai' && head.titleFrom !== 'none' &&
       TITLE_RANK[head.titleFrom] >= TITLE_RANK[digest.titleFrom]) {
       digest = { ...digest, title: head.title, titleFrom: head.titleFrom }
@@ -251,6 +255,10 @@ async function digestOf($: $, f: File): Promise<Digest> {
     }
     if (threadKey) digest = { ...digest, threadKey }
     else if (!isDeferred) threads.set(f.id, null)
+  }
+  if (needsStart && !startScripted) {
+    const { isScripted: _drop, ...rest } = digest
+    digest = rest
   }
   if (digest.threadKey) threads.set(f.id, digest.threadKey)
   if (!digest.lastActivityMs) digest = { ...digest, lastActivityMs: f.mtimeMs }
