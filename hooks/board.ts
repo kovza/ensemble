@@ -52,6 +52,8 @@ export function toTile(d: Digest, live: Live | undefined, state: BoardState, now
     lastReply: d.lastReply,
     changedAt: Math.max(d.lastActivityMs, live?.updatedAt ?? 0),
     isPinned: state.pins.includes(d.id),
+    repliedAt: d.lastReplyMs ?? 0,
+    wroteAt: d.lastActivityMs,
     question: d.question,
     ...(d.isScripted ? { isScripted: true } : {}),
   }
@@ -68,10 +70,33 @@ export function order(tiles: Tile[]): Tile[] {
 /** Always on the board, whatever its size: pinned, and anything that needs the person. */
 const isKept = (t: Tile) => t.isPinned || t.status === 'needs-you'
 
+/**
+ * Closed with its × and not back yet. It comes back when Claude replies after the close, or when
+ * it needs the person and the transcript was written after the close: a rewrite of the live
+ * status file alone never brings it back.
+ */
+function isClosed(t: Tile, state: BoardState): boolean {
+  const removedAt = state.removed?.[t.id]
+  if (removedAt === undefined) return false
+  return !(t.repliedAt > removedAt || (t.status === 'needs-you' && t.wroteAt > removedAt))
+}
+
+/** The ids, minus tiles still closed: what Refresh may hold under Freeze. */
+export function notClosed(state: BoardState, ids: string[], digests: Digest[], live: Live[], now: number): string[] {
+  if (!state.removed) return ids
+  const byId = new Map(digests.map(d => [d.id, d]))
+  const liveById = new Map(live.map(l => [l.sessionId, l]))
+  return ids.filter(id => {
+    const d = byId.get(id)
+    return !d || !isClosed(toTile(d, liveById.get(id), state, now), state)
+  })
+}
+
 /** Whether an item may be on the board at all, given Clear's floor and hides. */
 function isEligible(t: Tile, state: BoardState): boolean {
   if (t.isPinned || state.added?.includes(t.id)) return true
-  // A one-off run a program started (`claude -p`) is not the person's work: Add to board brings it back.
+  if (isClosed(t, state)) return false
+  // A one-off run a program started (`claude -p`) is not the person's work: Put back brings it back.
   if (t.isScripted) return false
   const hiddenAt = state.hidden[t.id]
   if (hiddenAt !== undefined) return t.status === 'needs-you' && t.changedAt > hiddenAt
@@ -104,7 +129,7 @@ export type Board = {
   newCount: number
   /** Items past the board's size, shown on asking ("Show N more"). */
   more: number
-  /** Items Clear took off, newest first, for "Add to board". */
+  /** What is off the board (closed with ×, cleared, a program's run), for "Add to board": closed ones first. */
   hidden: Tile[]
 }
 
@@ -126,7 +151,9 @@ export function compose(
     pinState.pins.includes(d.id) || d.endedWith !== 'unknown' || d.lastReply !== '' || d.question !== undefined
   const all = order(shown.filter(hasContent).map(d => toTile(d, liveById.get(d.id), pinState, now)))
   const eligible = all.filter(t => isEligible(t, pinState))
-  const hidden = all.filter(t => !isEligible(t, pinState)).sort((a, b) => b.changedAt - a.changedAt)
+  // What is off the board: tiles closed one by one first, the latest closed on top; then the rest, newest first.
+  const closedAt = (t: Tile) => state.removed?.[t.id] ?? -1
+  const hidden = all.filter(t => !isEligible(t, pinState)).sort((a, b) => closedAt(b) - closedAt(a) || b.changedAt - a.changedAt)
 
   let tiles: Tile[]
   let newCount = 0
@@ -137,7 +164,7 @@ export function compose(
     const heldThreads = new Set(state.frozen.ids.map(id => threadOf.get(id)).filter(Boolean))
     const held = new Set(state.frozen.ids)
     const added = new Set(state.added ?? [])
-    // What "Add to board" put back shows too: the person asked for it by name.
+    // What "Put back" brought back shows too: the person asked for it by name.
     const isHeld = (id: string) => held.has(id) || added.has(id) || heldThreads.has(threadOf.get(id))
     tiles = eligible.filter(t => isKept(t) || isHeld(t.id))
     const shown = new Set(tiles.map(t => t.id))
@@ -164,16 +191,35 @@ export function togglePin(state: BoardState, id: string, group: string[] = [id])
   return { ...state, pins, hidden }
 }
 
-/** Refill with the latest items; pins stay. `latest` is every item, newest first. */
+/** Refill with the latest items; pins stay, and so do tiles closed one by one. `latest` is every item, newest first. */
 export function refresh(state: BoardState, latest: string[], now: number): BoardState {
+  // A tile still closed is held here but not shown (it is not eligible); one that came back shows.
   const ids = latest.filter(id => !state.pins.includes(id)).slice(0, BOARD_SIZE)
   return {
     pins: state.pins,
     hidden: {},
     floor: 0,
     frozen: state.frozen ? { at: now, ids } : undefined,
+    ...(state.removed ? { removed: state.removed } : {}),
     undo: { action: 'refresh', at: now, before: withoutUndo(state) },
   }
+}
+
+/**
+ * Close one tile (its ×). `group` is every id of its thread; a pin on it goes too. It comes back
+ * when Claude replies after `since` (now, or its latest reply if a clock ran ahead), or on "Put back".
+ */
+export function remove(state: BoardState, id: string, now: number, group: string[] = [id], since = now): BoardState {
+  const removed = { ...state.removed }
+  for (const g of group) removed[g] = Math.max(now, since)
+  const out: BoardState = {
+    ...withoutUndo(state),
+    pins: state.pins.filter(p => !group.includes(p)),
+    removed: prune(removed),
+    undo: { action: 'remove', at: now, before: withoutUndo(state), ids: group },
+  }
+  if (state.added) out.added = state.added.filter(a => !group.includes(a))
+  return out
 }
 
 /** Remove every tile but the pinned ones. `shown` is what the board shows now. */
@@ -185,14 +231,22 @@ export function clear(state: BoardState, shown: string[], now: number): BoardSta
     hidden: prune(hidden),
     floor: now,
     frozen: state.frozen ? { at: state.frozen.at, ids: [] } : undefined,
+    ...(state.removed ? { removed: state.removed } : {}),
     undo: { action: 'clear', at: now, before: withoutUndo(state) },
   }
 }
 
-/** "Add to board": put back an item Clear took off. It stays until the next Clear or Refresh. */
+/** "Put back": bring back an item that was taken off. It stays until the next Clear or Refresh. */
 export function restore(state: BoardState, id: string): BoardState {
   const hidden = { ...state.hidden }
   delete hidden[id]
+  if (state.removed?.[id] !== undefined) {
+    const removed = { ...state.removed }
+    delete removed[id]
+    state = { ...state, removed }
+    // Its close is taken back already: "Tile hidden · Undo" has nothing left to do.
+    if (state.undo?.action === 'remove' && state.undo.ids?.includes(id)) state = withoutUndo(state)
+  }
   const added = [id, ...(state.added ?? []).filter(a => a !== id)].slice(0, 500)
   return { ...state, hidden, added }
 }
@@ -205,10 +259,36 @@ export function toggleFreeze(state: BoardState, shown: string[], now: number): B
 export function undo(state: BoardState): BoardState {
   if (!state.undo) return state
   const { before } = state.undo
+  if (state.undo.action === 'remove') {
+    // Only the close is taken back: the tile's thread returns, with its pin; whatever changed since stays.
+    const group = state.undo.ids ?? []
+    const removed = { ...state.removed }
+    for (const g of group) {
+      if (before.removed?.[g] !== undefined) removed[g] = before.removed[g]!
+      else delete removed[g]
+    }
+    const back = (list: string[] | undefined, was: string[] | undefined) =>
+      [...new Set([...(list ?? []), ...(was ?? []).filter(x => group.includes(x))])]
+    const { undo: _done, ...rest } = state
+    const out: BoardState = { ...rest, pins: back(state.pins, before.pins), removed }
+    const added = back(state.added, before.added)
+    if (added.length) out.added = added
+    if (!Object.keys(removed).length) delete out.removed
+    return out
+  }
   // Freeze turned on again after the action stays as it is now.
   const isNewer = state.frozen !== undefined && state.frozen.at > state.undo.at
   const frozen = state.frozen ? (isNewer ? state.frozen : (before.frozen ?? state.frozen)) : undefined
   return { ...before, pins: state.pins, frozen }
+}
+
+/** A stored undo step, or none when it is not whole. */
+function asUndo(value: unknown): BoardState['undo'] {
+  const u = value as BoardState['undo']
+  if (!u || typeof u !== 'object' || !['refresh', 'clear', 'remove'].includes(u.action) || typeof u.at !== 'number') return undefined
+  if (!u.before || typeof u.before !== 'object') return undefined
+  const { undo: _nested, ...before } = asBoard(u.before)
+  return { action: u.action, at: u.at, before, ...(Array.isArray(u.ids) ? { ids: u.ids.filter(i => typeof i === 'string') } : {}) }
 }
 
 /** Keep the hidden list bounded: the newest 500 entries. */
@@ -237,7 +317,10 @@ export function asBoard(value: unknown): BoardState {
     hidden: v.hidden && typeof v.hidden === 'object' ? v.hidden : {},
     floor: typeof v.floor === 'number' ? v.floor : 0,
     frozen: v.frozen && Array.isArray(v.frozen.ids) ? v.frozen : undefined,
-    undo: v.undo,
+    undo: asUndo(v.undo),
     ...(Array.isArray(v.added) ? { added: v.added.filter(a => typeof a === 'string') } : {}),
+    ...(v.removed && typeof v.removed === 'object' && !Array.isArray(v.removed)
+      ? { removed: Object.fromEntries(Object.entries(v.removed).filter(([, at]) => typeof at === 'number')) }
+      : {}),
   }
 }

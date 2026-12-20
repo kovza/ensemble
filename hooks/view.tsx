@@ -87,10 +87,12 @@ export type BoardActions = {
   undo: () => void
   /** Show every item, or the board's usual size again. */
   showAll: () => void
-  /** Show or hide the items Clear took off. */
+  /** Show or hide the list of what is off the board. */
   showHidden: () => void
-  /** "Add to board": put one of those back. */
+  /** "Put back": bring one of those back onto the board. */
   restore: (id: string) => void
+  /** A tile's ×: take just that one off the board. */
+  remove: (id: string) => void
   /** Close the conversation beside the board. */
   close: () => void
 }
@@ -202,13 +204,17 @@ function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number
         <Box flexGrow={1} flexShrink={1} minWidth={0}>
           <Text color={GRAY} wrap="truncate-end">{t.sourceName}</Text>
         </Box>
-        <Box flexShrink={0}>
-          <Text color={s.color}>{s.label}</Text>
+        {/* On a narrow tile a long status is cut before the pin or the × move. */}
+        <Box flexShrink={1} minWidth={0}>
+          <Text color={s.color} wrap="truncate-end">{s.label}</Text>
         </Box>
-        {/* Always there: an outline pin, or a filled one once pinned. */}
-        <Box flexShrink={0}>
+        {/* Always there: an outline pin, or a filled one once pinned; then the × that takes this tile off. */}
+        <Box flexShrink={0} flexDirection="row" alignItems="center" gap={1}>
           <Button key={`pin:${t.id}`} plain label={t.isPinned ? 'Unpin' : 'Pin'} onPress={() => act.pin(t.id)}>
             {icon(E, t.isPinned ? 'pinned' : 'pin', t.isPinned ? 'Pinned' : 'Pin')}
+          </Button>
+          <Button key={`remove:${t.id}`} plain label="Remove from board" onPress={() => act.remove(t.id)}>
+            {icon(E, 'close', 'Remove from board')}
           </Button>
         </Box>
       </Box>
@@ -248,7 +254,7 @@ export type BoardView = {
   board: Board
   state: BoardState
   expanded: string[]
-  /** The person asked for every item, and for the ones Clear took off. */
+  /** The person asked for every item, and for the list of what is off the board. */
   showAll: boolean
   showHidden: boolean
   /** When the board was opened before this time (0: never); newer changes carry a dot. */
@@ -263,14 +269,15 @@ const MIN_TILE = 34
 /** Most hidden items "Add to board" lists at once. */
 const HIDDEN_ROWS = 20
 
-/** The items Clear took off, one row each, with a way back onto the board. */
+/** What is off the board (closed, cleared, or a program's run), one row each, with a way back. */
 function drawHidden(E: E, hidden: Tile[], now: number, act: BoardActions) {
   const { Box, Text } = E
   return (
     <Box flexDirection="column" gap={1}>
+      <Text color={GRAY} weight="semibold">Removed from your board</Text>
       {hidden.map(t => (
         <Box key={`hidden:${t.id}`} flexDirection="row" alignItems="center" gap={1}>
-          {chip(E, { key: `add:${t.id}`, icon: 'plus', word: 'Add to board', onPress: () => act.restore(t.id) })}
+          {chip(E, { key: `add:${t.id}`, icon: 'plus', word: 'Put back', onPress: () => act.restore(t.id) })}
           <Box flexShrink={1}>
             <Text wrap="truncate-end">{t.title}</Text>
           </Box>
@@ -303,7 +310,7 @@ function drawBoard(E: E, v: BoardView, act: BoardActions) {
       : { key: 'freeze', icon: 'pause', word: 'Freeze', onPress: act.freeze },
     { key: 'clear', icon: 'eraser', word: 'Clear board', onPress: act.clear, isOff: tiles.length === pinned },
   ]
-  if (undo) chips.push({ key: 'undo', icon: 'undo', word: 'Undo', onPress: act.undo })
+  if (undo) chips.push({ key: 'undo', icon: 'undo', word: undo.action === 'remove' ? 'Tile hidden · Undo' : 'Undo', onPress: act.undo })
 
   const count = [
     `${tiles.length} on your board`,

@@ -328,6 +328,16 @@ test('reminder blocks come out in linear time, and an unclosed one stays', async
   expect(Date.now() - started).toBeLessThan(200)
 })
 
+test('the latest reply keeps its time; a reply with no time, or a bad one, has none', async () => {
+  const at = '2026-02-03T04:05:06.000Z'
+  expect(parseDigest('r', jsonl(user('Go'), asst('m1', [say('Done')], { timestamp: at }))).lastReplyMs).toBe(Date.parse(at))
+  expect(parseDigest('n', jsonl(user('Go'), asst('m1', [say('Done')], { timestamp: undefined }))).lastReplyMs).toBeUndefined()
+  expect(parseDigest('b', jsonl(user('Go'), asst('m1', [say('Done')], { timestamp: 'soon' }))).lastReplyMs).toBeUndefined()
+  // A later tool call is not a reply.
+  const tool = jsonl(user('Go'), asst('m1', [say('Done')], { timestamp: at }), asst('m2', [use('t1', 'Read')], { timestamp: '2026-02-03T05:00:00.000Z' }))
+  expect(parseDigest('t', tool).lastReplyMs).toBe(Date.parse(at))
+})
+
 test('a one-off run a program started is marked scripted; a session a person typed in is not', async () => {
   const program = { entrypoint: 'sdk-cli', turnOrigin: 'sdk', promptSource: 'sdk' }
   expect(parseDigest('p', jsonl(user('Reply with OK.', program), asst('m1', [say('OK')]))).isScripted).toBe(true)

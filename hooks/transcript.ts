@@ -347,7 +347,10 @@ export function parseDigest(id: string, text: string, opts: { isTail?: boolean }
   // Latest assistant message with text; rows sharing message.id belong together.
   let lastReply = ''
   const replyRow = [...main].reverse().find((r) => r.type === 'assistant' && !r.isApiErrorMessage && textOf(r).some((t) => t.trim()))
+  let lastReplyMs: number | undefined
   if (replyRow) {
+    const at = typeof replyRow.timestamp === 'string' ? Date.parse(replyRow.timestamp) : NaN
+    if (at > 0) lastReplyMs = at
     const mid = replyRow.message?.id
     const parts = mid ? main.filter((r) => r.type === 'assistant' && r.message?.id === mid).flatMap(textOf) : textOf(replyRow)
     lastReply = parts.map((t) => t.trim()).filter(Boolean).join('\n\n')
@@ -395,6 +398,7 @@ export function parseDigest(id: string, text: string, opts: { isTail?: boolean }
     hasBackgroundWork,
     isAwaitingPeer,
   }
+  if (lastReplyMs !== undefined) digest.lastReplyMs = lastReplyMs
   if (asksPerson(lastReply)) digest.asksYou = true
   // Read from a tail, the first prompt here is a later one: the caller checks the file's start too.
   // Only a prompt a program typed: a wake, a spawn or a peer's message starts a thread or a task, not a script.

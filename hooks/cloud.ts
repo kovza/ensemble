@@ -86,7 +86,7 @@ async function inTime<T>($: $, asked: Promise<T>): Promise<T> {
 /** A read-only remote tool's payload. Throws when it is refused, late, an error, or holds none. */
 async function call($: $, tool: CloudTool, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (!CLOUD_TOOLS.includes(tool)) throw new Error('ensemble: not a read-only cloud tool')
-  const answer = (await inTime($, $.tool.call({ ...input, tool } as Parameters<$['tool']['call']>[0]))) as Record<string, unknown>
+  const answer = (await inTime($, $.tool.call({ ...input, tool } as unknown as Parameters<$['tool']['call']>[0]))) as Record<string, unknown>
   if (typeof answer.deny === 'string') throw new Error('ensemble: the cloud tool was refused')
   if (answer.isError === true) throw new Error('ensemble: the cloud tool failed')
   // Each block alone first: a result can carry the payload more than once.

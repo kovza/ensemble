@@ -234,3 +234,110 @@ test('a one-off run a program started stays off the board unless pinned or added
   expect(ids(rules.compose(rules.togglePin(rules.EMPTY_BOARD, 'p'), ds, [], NOW))).toContain('p')
   expect(ids(rules.compose(rules.restore(rules.EMPTY_BOARD, 'p'), ds, [], NOW))).toContain('p')
 })
+
+test('a tile closed with its × stays off through Refresh and Clear, and comes back on a new reply', async () => {
+  const ds = [digest('a', 5), digest('b', 4)]
+  let state = rules.remove(rules.EMPTY_BOARD, 'a', NOW)
+  expect(ids(rules.compose(state, ds, [], NOW))).toEqual(['b'])
+  expect(rules.compose(state, ds, [], NOW).hidden.map(t => t.id)).toEqual(['a'])
+  expect(state.undo?.action).toBe('remove')
+  state = rules.refresh(state, ['a', 'b'], NOW + 1)
+  expect(ids(rules.compose(state, ds, [], NOW + 1))).toEqual(['b'])
+  state = rules.clear(state, ['b'], NOW + 2)
+  expect(state.removed?.a).toBe(NOW)
+  // A reply after it was closed brings it back.
+  const later = [digest('a', -1, { lastReplyMs: NOW + MIN }), digest('b', 4)]
+  expect(ids(rules.compose(rules.remove(rules.EMPTY_BOARD, 'a', NOW), later, [], NOW + MIN))).toEqual(['a', 'b'])
+  // So does Put back, and the stored form survives a reload.
+  const back = rules.restore(rules.remove(rules.EMPTY_BOARD, 'a', NOW), 'a')
+  expect(ids(rules.compose(rules.asBoard(JSON.parse(JSON.stringify(back))), ds, [], NOW))).toEqual(['b', 'a'])
+  expect(rules.asBoard(JSON.parse(JSON.stringify(rules.remove(rules.EMPTY_BOARD, 'a', NOW)))).removed).toEqual({ a: NOW })
+})
+
+test('a closed tile returns on a new reply or when it needs you, not on a status update', async () => {
+  const ds = [digest('a', 5, { lastReplyMs: NOW - 5 * MIN }), digest('b', 4)]
+  const closed = rules.remove(rules.EMPTY_BOARD, 'a', NOW)
+  // The live state was rewritten after the close: still off.
+  expect(ids(rules.compose(closed, ds, [live('a', 'idle')].map(l => ({ ...l, updatedAt: NOW + MIN })), NOW + MIN))).toEqual(['b'])
+  // A new row that is not a reply (a title, a tool call): still off.
+  const busy = [digest('a', -1, { lastReplyMs: NOW - 5 * MIN }), digest('b', 4)]
+  expect(ids(rules.compose(closed, busy, [], NOW + MIN))).toEqual(['b'])
+  // A new reply: back.
+  const replied = [digest('a', -1, { lastReplyMs: NOW + MIN }), digest('b', 4)]
+  expect(ids(rules.compose(closed, replied, [], NOW + 2 * MIN))).toEqual(['a', 'b'])
+  // A question waiting on the person: back.
+  const asks = [digest('a', -1, { lastReplyMs: NOW - 5 * MIN, pending: 'question' }), digest('b', 4)]
+  expect(ids(rules.compose(closed, asks, [], NOW + 2 * MIN))).toContain('a')
+  // Waiting on a permission prompt when closed: a rewrite of the live file does not bring it back.
+  const waiting = rules.compose(closed, ds, [{ ...live('a', 'waiting'), updatedAt: NOW + MIN }], NOW + MIN)
+  expect(ids(waiting)).toEqual(['b'])
+  // No reply yet: a tool call alone does not bring it back.
+  const quiet = [digest('a', -1, { lastReply: '', endedWith: 'tool' }), digest('b', 4)]
+  expect(ids(rules.compose(closed, quiet, [], NOW + MIN))).toEqual(['b'])
+  // A reply time ahead of this clock: only a later reply counts.
+  const ahead = rules.remove(rules.EMPTY_BOARD, 'a', NOW, ['a'], NOW + 10 * MIN)
+  expect(ids(rules.compose(ahead, [digest('a', -10, { lastReplyMs: NOW + 10 * MIN }), digest('b', 4)], [], NOW + MIN))).toEqual(['b'])
+})
+
+test('under Freeze, Refresh holds a tile that came back after its close, and no place for one still closed', async () => {
+  let state = rules.toggleFreeze(rules.EMPTY_BOARD, ['a', 'b'], NOW)
+  state = rules.remove(state, 'a', NOW)
+  const replied = [digest('a', -1, { lastReplyMs: NOW + MIN }), digest('b', 4)]
+  const back = rules.refresh(state, rules.notClosed(state, ['a', 'b'], replied, [], NOW + 2 * MIN), NOW + 2 * MIN)
+  expect(back.frozen?.ids).toEqual(['a', 'b'])
+  expect(ids(rules.compose(back, replied, [], NOW + 2 * MIN))).toEqual(['a', 'b'])
+  const still = [digest('a', 5, { lastReplyMs: NOW - 5 * MIN }), digest('b', 4)]
+  expect(rules.refresh(state, rules.notClosed(state, ['a', 'b'], still, [], NOW + MIN), NOW + MIN).frozen?.ids).toEqual(['b'])
+})
+
+test('Put back after a close leaves no Tile hidden · Undo behind', async () => {
+  const closed = rules.remove(rules.EMPTY_BOARD, 'a', NOW)
+  expect(rules.restore(closed, 'a').undo).toBeUndefined()
+  // Putting back another item keeps the step.
+  expect(rules.restore(closed, 'z').undo?.action).toBe('remove')
+})
+
+test('the list of what is off the board puts closed tiles first, the latest closed on top', async () => {
+  const ds = [digest('old', 30), digest('c1', 20), digest('c2', 25), digest('p', 1, { isScripted: true })]
+  let state = rules.clear(rules.EMPTY_BOARD, ['old'], NOW - 10 * MIN)
+  state = rules.remove(state, 'c2', NOW - MIN)
+  state = rules.remove(state, 'c1', NOW)
+  expect(rules.compose(state, ds, [], NOW).hidden.map(t => t.id)).toEqual(['c1', 'c2', 'p', 'old'])
+})
+
+test('Undo of a close takes back only the close', async () => {
+  const ds = [digest('a', 5), digest('b', 4), digest('c', 3)]
+  let state = rules.togglePin(rules.togglePin(rules.EMPTY_BOARD, 'a'), 'b')
+  state = rules.clear(state, ['c'], NOW - MIN)
+  state = rules.remove(state, 'a', NOW)
+  // After the close: b is unpinned, and c is put back.
+  state = rules.togglePin(state, 'b')
+  state = rules.restore(state, 'c')
+  const undone = rules.undo(state)
+  expect(undone.pins).toEqual(['a'])
+  expect(undone.added).toEqual(['c'])
+  expect(undone.removed).toBeUndefined()
+  // b was unpinned after the Clear, so it stays off with what Clear took.
+  expect(ids(rules.compose(undone, ds, [], NOW))).toEqual(['a', 'c'])
+})
+
+test('a stored undo step that is not whole is dropped, not trusted', async () => {
+  expect(rules.asBoard({ pins: [], undo: { action: 'remove', at: NOW } }).undo).toBeUndefined()
+  expect(rules.asBoard({ pins: [], undo: { action: 'oops', at: NOW, before: {} } }).undo).toBeUndefined()
+  const ok = rules.asBoard({ pins: [], undo: { action: 'remove', at: NOW, before: { pins: 'x' }, ids: ['a', 3] } })
+  expect(ok.undo?.before.pins).toEqual([])
+  expect(ok.undo?.ids).toEqual(['a'])
+  expect(rules.undo(ok).pins).toEqual([])
+})
+
+test('closing a pinned tile lets go of its pin, and Undo brings both back', async () => {
+  const ds = [digest('a', 5), digest('b', 4)]
+  const pinned = rules.togglePin(rules.EMPTY_BOARD, 'a')
+  const closed = rules.remove(pinned, 'a', NOW)
+  expect(closed.pins).toEqual([])
+  expect(ids(rules.compose(closed, ds, [], NOW))).toEqual(['b'])
+  const undone = rules.undo(closed)
+  expect(undone.pins).toEqual(['a'])
+  expect(undone.removed).toBeUndefined()
+  expect(ids(rules.compose(undone, ds, [], NOW))).toEqual(['a', 'b'])
+})

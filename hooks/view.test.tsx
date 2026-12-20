@@ -178,9 +178,9 @@ test('a long title stays inside its tile, two lines at most, and the pin keeps i
     expect((await other.find({ type: 'Text', text: /^Build the whole board/ }))?.props.maxLines).toBe(2)
     await other.unmount()
   }
-  // The folder name gives way; the status and the pin do not.
-  expect(boxes.filter(b => b.props.flexShrink === 0).length).toBeGreaterThanOrEqual(2)
-  expect(boxes.some(b => b.props.flexShrink === 1 && b.props.minWidth === 0)).toBe(true)
+  // The folder name and then the status give way; the pin and the × keep their place on the right.
+  expect(boxes.filter(b => b.props.flexShrink === 1 && b.props.minWidth === 0).length).toBe(2)
+  expect(boxes.filter(b => b.props.flexShrink === 0).length).toBe(1)
   await ui.unmount()
 })
 
@@ -206,6 +206,35 @@ test('Add to board puts back an item Clear took off', async ($, on) => {
   await ui.press({ key: 'hidden' })
   expect(await ui.find({ type: 'Text', text: /^Fix the login flow$/ })).toBeDefined()
   await ui.unmount()
+})
+
+test('a tile\'s × takes just that tile off; Tile hidden · Undo, and Put back, bring it back', async ($, on) => {
+  seedFeed(on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // Every tile has its ×, beside its pin.
+  expect((await ui.findAll({ type: 'Svg' })).filter(b => b.props.alt === 'Remove from board').length).toBe(2)
+  await ui.press({ key: 'remove:login' })
+  expect(await ui.find({ type: 'Text', text: /^Fix the login flow$/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^Fix the search flow$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Tile hidden · Undo/ })).toBeDefined()
+  await ui.press({ key: 'undo' })
+  expect(await ui.find({ type: 'Text', text: /^Fix the login flow$/ })).toBeDefined()
+  // Refresh does not bring a closed tile back; Put back does.
+  await ui.press({ key: 'remove:login' })
+  await ui.press({ key: 'refresh' })
+  expect(await ui.find({ type: 'Text', text: /^Fix the login flow$/ })).toBeUndefined()
+  await ui.press({ key: 'hidden' })
+  expect(await ui.find({ type: 'Text', text: /^Removed from your board$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Put back/ })).toBeDefined()
+  await ui.press({ key: 'add:login' })
+  // Nothing is left off the board, so the list and its button go.
+  expect(await ui.find({ type: 'Text', text: /^Removed from your board$/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^Fix the login flow$/ })).toBeDefined()
+  await ui.unmount()
+  // The terminal draws a × glyph in the same quiet gray as the pin.
+  const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await term.find({ type: 'Text', text: /^×$/ }))?.props.color).toBe('inactive')
+  await term.unmount()
 })
 
 test('a tile changed since the board was last opened carries a dot', async ($, on) => {

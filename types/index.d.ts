@@ -33,6 +33,8 @@ export type Digest = {
   lastReply: string
   /** Epoch ms of the newest row with a timestamp (0 when none). */
   lastActivityMs: number
+  /** Epoch ms of Claude's latest reply, when its row has a time. */
+  lastReplyMs?: number
   /** The latest AskUserQuestion, when the last turn asked one. */
   question?: Question
   /** A tool call that waits on the person and has no result yet. */
@@ -91,6 +93,10 @@ export type Tile = {
   lastReply: string
   changedAt: number
   isPinned: boolean
+  /** When Claude last replied (0 when unknown): a closed tile returns after it. */
+  repliedAt: number
+  /** When its transcript was last written: a closed tile that needs the person returns after it. */
+  wroteAt: number
   question?: Question
   /** A one-off run a program started: kept off the board unless pinned or added back. */
   isScripted?: boolean
@@ -105,10 +111,12 @@ export type BoardState = {
   floor: number
   /** Set while frozen: when, and the ids on the board at that moment. */
   frozen?: { at: number; ids: string[] }
-  /** Items put back with "Add to board" after Clear took them off; Clear and Refresh empty it. */
+  /** Items put back with "Put back" after they were taken off; Clear and Refresh empty it. */
   added?: string[]
-  /** One step of undo for Refresh or Clear. */
-  undo?: { action: 'refresh' | 'clear'; at: number; before: Omit<BoardState, 'undo'> }
+  /** Tiles closed one by one (×), with when; one returns when it changes after that, or is put back. Refresh keeps them. */
+  removed?: Record<string, number>
+  /** One step of undo for Refresh, Clear or closing a tile (`ids`: the tile's thread, for a close). */
+  undo?: { action: 'refresh' | 'clear' | 'remove'; at: number; before: Omit<BoardState, 'undo'>; ids?: string[] }
 }
 
 declare module 'claude-code' {

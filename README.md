@@ -36,6 +36,10 @@ Each tile shows:
 - How long ago it last changed
 - A pin on every tile: an outline pin, filled once pinned (in the terminal,
   ○, or ● when pinned).
+- A × beside the pin that takes just that tile off the board (a pinned tile
+  is unpinned too). **Tile hidden · Undo** brings it straight back. Otherwise
+  it stays off, through Refresh too, until Claude replies in that session
+  again, it comes to need you, or you put it back.
 
 Pinned tiles come first, under **Pinned**, and the rest under **Everything
 else**. In each part, tiles waiting on you come first, then Failed, then
@@ -62,13 +66,16 @@ plain text. On a narrow window the conversation takes the board's place, with a
 Above the grid is a count line, such as
 `14 on your board · 2 pinned · Updated just now`, and three buttons:
 
-- **Refresh**: refill the board with your latest 16 sessions. Pins stay. You
-  can undo it.
+- **Refresh**: refill the board with your latest 16 sessions. Pins stay, and
+  tiles you closed with × stay off. You can undo it.
 - **Freeze**: hold new items off the board. Anything that needs you still comes
   in. While frozen, the board shows `Frozen · N new`.
 - **Clear board**: remove every unpinned tile. You can undo it. A cleared item
-  comes back only if it later asks you something, or when you put it back:
-  **Add to board · N** lists them, each with an **Add to board** button.
+  comes back only if it later asks you something, or when you put it back.
+
+**Add to board · N** lists what is off the board (closed, cleared, or a
+program's run) under **Removed from your board**, each with a **Put back**
+button.
 
 Option rows and the reply bar are shown but inert, marked "Coming later".
 Ensemble never answers, sends or changes anything.
@@ -117,8 +124,8 @@ drawn, first by Ensemble's own patterns and then by Claude Code's. Of a
 session's folder it keeps only the folder's name, not its path. Nothing from
 a session is stored on disk or written to a log.
 
-**What it writes:** only its own small store (pins, cleared and put-back
-items, Freeze, one undo step, and when you last opened the board): a JSON file Claude Code keeps for each plugin, in
+**What it writes:** only its own small store (pins, closed, cleared and
+put-back items, Freeze, one undo step, and when you last opened the board): a JSON file Claude Code keeps for each plugin, in
 `~/.claude/plugins/store/`, named after the plugin (`ensemble_...json`).
 
 **What it never does:**

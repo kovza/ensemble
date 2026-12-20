@@ -123,7 +123,8 @@ function actions($: $): BoardActions {
       quietly((async () => {
         const f = await read($, feed)
         const latest = rules.byThread(f.digests).sort((a, b) => b.lastActivityMs - a.lastActivityMs).map(d => d.id)
-        await change($, (s, now) => rules.refresh(s, latest, now))
+        // A tile still closed takes no place among what a frozen board holds.
+        await change($, (s, now) => rules.refresh(s, rules.notClosed(s, latest, f.digests, f.live, now), now))
       })()),
     freeze: () =>
       quietly((async () => {
@@ -139,6 +140,15 @@ function actions($: $): BoardActions {
     showAll: () => quietly(update($, view, v => ({ ...v, showAll: !v.showAll }))),
     showHidden: () => quietly(update($, view, v => ({ ...v, showHidden: !v.showHidden }))),
     restore: id => quietly(change($, s => rules.restore(s, id))),
+    remove: id =>
+      quietly((async () => {
+        const f = await read($, feed)
+        const group = rules.threadIds(f.digests, id)
+        // Its latest reply, should a clock have run ahead of this one: only a later reply brings it back.
+        const since = Math.max(0, ...f.digests.filter(d => group.includes(d.id)).map(d => d.lastReplyMs ?? d.lastActivityMs))
+        await update($, view, v => ({ ...v, showHidden: false }))
+        await change($, (s, now) => rules.remove(s, id, now, group, since))
+      })()),
   }
 }
 
