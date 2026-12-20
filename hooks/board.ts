@@ -153,7 +153,7 @@ export type Board = {
   newCount: number
   /** Items past the board's size, shown on asking ("Show N more"). */
   more: number
-  /** What is off the board (closed with ×, cleared, a program's run), for "Add to board": closed ones first. */
+  /** What is off the board (closed with ×, cleared, a program's run), for the Hidden list: closed ones first. */
   hidden: Tile[]
 }
 

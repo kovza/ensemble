@@ -295,16 +295,17 @@ export type BoardView = {
 
 const GAP = 2
 const MIN_TILE = 34
-/** Most hidden items "Add to board" lists at once. */
+/** Most items the "Removed from your board" list shows at once. */
 const HIDDEN_ROWS = 20
 
 /** What is off the board (closed, cleared, or a program's run), one row each, with a way back. */
 function drawHidden(E: E, hidden: Tile[], now: number, act: BoardActions) {
   const { Box, Text } = E
+  const rest = hidden.length - HIDDEN_ROWS
   return (
     <Box flexDirection="column" gap={1}>
       <Text color={GRAY} weight="semibold">Removed from your board</Text>
-      {hidden.map(t => (
+      {hidden.slice(0, HIDDEN_ROWS).map(t => (
         <Box key={`hidden:${t.id}`} flexDirection="row" alignItems="center" gap={1}>
           {chip(E, { key: `add:${t.id}`, icon: 'plus', word: 'Put back', onPress: () => act.restore(t.id) })}
           <Box flexShrink={1}>
@@ -313,6 +314,7 @@ function drawHidden(E: E, hidden: Tile[], now: number, act: BoardActions) {
           <Text color={GRAY} wrap="truncate-end">· {t.sourceName} · {ago(t.changedAt, now)}</Text>
         </Box>
       ))}
+      {rest > 0 ? <Text color={GRAY}>{`${rest} more`}</Text> : null}
     </Box>
   )
 }
@@ -340,6 +342,10 @@ function drawBoard(E: E, v: BoardView, act: BoardActions) {
     { key: 'clear', icon: 'eraser', word: 'Clear board', onPress: act.clear, isOff: tiles.length === pinned },
   ]
   if (undo) chips.push({ key: 'undo', icon: 'undo', word: undo.action === 'remove' ? 'Tile hidden · Undo' : 'Undo', onPress: act.undo })
+  // What is off the board, one press away on every surface: it opens the list under the board.
+  if (hidden.length > 0) {
+    chips.push({ key: 'hidden', icon: v.showHidden ? 'less' : 'more', word: `Hidden (${hidden.length})`, onPress: act.showHidden })
+  }
 
   const count = [
     `${tiles.length} on your board`,
@@ -351,22 +357,19 @@ function drawBoard(E: E, v: BoardView, act: BoardActions) {
     <Box flexDirection="column" gap={1}>
       <Box flexDirection="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" gap={1}>
         <Text color={GRAY}>{count}</Text>
-        <Box flexDirection="row" gap={1}>{chips.map(c => chip(E, c))}</Box>
+        <Box flexDirection="row" flexWrap="wrap" gap={1}>{chips.map(c => chip(E, c))}</Box>
       </Box>
       {pinnedTiles.length ? <Text color={GRAY} weight="semibold">Pinned</Text> : null}
       {pinnedTiles.length ? grid(pinnedTiles, 'grid:pinned') : null}
       {pinnedTiles.length && others.length ? <Text color={GRAY} weight="semibold">Everything else</Text> : null}
       {others.length ? grid(others, 'grid:rest') : null}
-      {more > 0 || (v.showAll && !v.state.frozen) || hidden.length > 0 ? (
+      {more > 0 || (v.showAll && !v.state.frozen) ? (
         <Box flexDirection="row" flexWrap="wrap" gap={1}>
           {more > 0 ? chip(E, { key: 'more', icon: 'more', word: `Show ${more} more`, onPress: act.showAll }) : null}
           {v.showAll && !v.state.frozen ? chip(E, { key: 'more', icon: 'less', word: 'Show fewer', onPress: act.showAll }) : null}
-          {hidden.length > 0
-            ? chip(E, { key: 'hidden', icon: v.showHidden ? 'less' : 'plus', word: v.showHidden ? 'Done adding' : `Add to board · ${hidden.length}`, onPress: act.showHidden })
-            : null}
         </Box>
       ) : null}
-      {v.showHidden && hidden.length > 0 ? drawHidden(E, hidden.slice(0, HIDDEN_ROWS), v.now, act) : null}
+      {v.showHidden && hidden.length > 0 ? drawHidden(E, hidden, v.now, act) : null}
       <Text color={GRAY} size="caption">Ensemble · a concept by kovza</Text>
     </Box>
   )

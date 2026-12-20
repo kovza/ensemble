@@ -131,7 +131,7 @@ declare module 'claude-code' {
       expanded: string[]
       /** Bumped when a cloud conversation finished loading, to redraw the board. */
       loaded: number
-      /** What the person asked the board to show: every item ("Show N more"), the hidden ones ("Add to board"). */
+      /** What the person asked the board to show: every item ("Show N more"), the hidden ones ("Hidden (N)"). */
       view: Shaped<{ showAll: boolean; showHidden: boolean }>
       /** When the board was opened before this time: items changed since then carry a dot. */
       seenAt: number

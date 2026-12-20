@@ -134,6 +134,8 @@ function actions($: $): BoardActions {
     clear: () =>
       quietly((async () => {
         const ids = await shownIds($)
+        // As with a tile's ×, the list of what is off the board stays folded until asked for.
+        await update($, view, v => ({ ...v, showHidden: false }))
         await change($, (s, now) => rules.clear(s, ids, now))
       })()),
     undo: () => quietly(change($, s => rules.undo(s))),

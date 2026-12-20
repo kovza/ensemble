@@ -47,7 +47,7 @@ else**. In each part, tiles waiting on you come first, then Failed, then
 Working and Waiting, then Done, newest first.
 
 One-off runs a program started with `claude -p`, where no person typed a
-prompt, are left off the board unless pinned; **Add to board** brings one
+prompt, are left off the board unless pinned; **Put back** brings one
 back. Claude Code marks each prompt with where it came from, and that mark
 decides, not the text.
 
@@ -68,7 +68,7 @@ plain text. On a narrow window the conversation takes the board's place, with a
 **Board** button to go back. Sessions in the cloud show a cloud icon.
 
 Above the grid is a count line, such as
-`14 on your board · 2 pinned · Updated just now`, and three buttons:
+`14 on your board · 2 pinned · Updated just now`, and these buttons:
 
 - **Refresh**: refill the board with your latest 16 sessions. Pins stay, and
   tiles you closed with × stay off. You can undo it.
@@ -77,9 +77,10 @@ Above the grid is a count line, such as
 - **Clear board**: remove every unpinned tile. You can undo it. A cleared item
   comes back only if it later asks you something, or when you put it back.
 
-**Add to board · N** lists what is off the board (closed, cleared, or a
-program's run) under **Removed from your board**, each with a **Put back**
-button.
+**Hidden (N)**, beside those buttons when anything is off the board, opens
+**Removed from your board** under the board: each closed, cleared or
+program-run item with a **Put back** button. Press it again to fold the list
+away.
 
 Option rows and the reply bar are shown but inert, marked "Coming later".
 Ensemble never answers, sends or changes anything.

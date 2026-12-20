@@ -197,7 +197,7 @@ test('past the board size the rest wait behind Show N more; pinned and Needs you
   expect(all.more).toBe(0)
 })
 
-test('Add to board puts back what Clear took off, until the next Clear or Refresh', async () => {
+test('Put back brings back what Clear took off, until the next Clear or Refresh', async () => {
   const ds = [digest('a', 5), digest('b', 4)]
   const cleared = rules.clear(rules.EMPTY_BOARD, ['a', 'b'], NOW)
   const off = rules.compose(cleared, ds, [], NOW)
@@ -212,7 +212,7 @@ test('Add to board puts back what Clear took off, until the next Clear or Refres
   expect(rules.refresh(back, ['a', 'b'], NOW + 1).added).toBeUndefined()
 })
 
-test('Add to board shows under Freeze, and Undo of the next Clear brings it back', async () => {
+test('Put back shows under Freeze, and Undo of the next Clear brings it back', async () => {
   const ds = [digest('a', 5), digest('b', 4)]
   const frozen = rules.toggleFreeze(rules.EMPTY_BOARD, ['a', 'b'], NOW)
   const cleared = rules.clear(frozen, ['a', 'b'], NOW)

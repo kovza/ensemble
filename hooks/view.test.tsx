@@ -196,7 +196,7 @@ test('a long board shows its newest 16, and Show N more opens the rest', async (
   await ui.unmount()
 })
 
-test('Add to board puts back an item Clear took off', async ($, on) => {
+test('Put back brings back an item Clear took off', async ($, on) => {
   seedFeed(on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'clear' })
@@ -406,5 +406,52 @@ test('in the editor panel the pin and × are glyphs, and the title is plain text
   // Its › opens the conversation.
   await ui.press({ key: 'open:login' })
   expect(await ui.find({ type: 'Text', text: /^Board$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('Hidden (N) sits with the board buttons on every surface and opens the list of what is off the board', async ($, on) => {
+  const many = Array.from({ length: 23 }, (_, i) => digest(`s${i}`, { lastActivityMs: NOW - (i + 1) * 60_000 }))
+  seedFeed(on, many)
+  for (const surface of ['terminal', 'vscode', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: /^Hidden/ })).toBeUndefined()
+    await ui.press({ key: 'remove:s0' })
+    await ui.press({ key: 'remove:s1' })
+    expect(await ui.find({ type: 'Text', text: /^Hidden \(2\)$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^Removed from your board$/ })).toBeUndefined()
+    await ui.press({ key: 'hidden' })
+    expect(await ui.find({ type: 'Text', text: /^Removed from your board$/ })).toBeDefined()
+    expect((await ui.findAll({ type: 'Text', text: /^Put back$/ })).length).toBe(2)
+    // Pressed again, the list folds away.
+    await ui.press({ key: 'hidden' })
+    expect(await ui.find({ type: 'Text', text: /^Removed from your board$/ })).toBeUndefined()
+    await ui.press({ key: 'hidden' })
+    await ui.press({ key: 'add:s0' })
+    await ui.press({ key: 'add:s1' })
+    expect(await ui.find({ type: 'Text', text: /^Hidden/ })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('a long list of what is off the board shows its first 20 and counts the rest', async ($, on) => {
+  const many = Array.from({ length: 30 }, (_, i) => digest(`s${i}`, { lastActivityMs: NOW - (i + 1) * 60_000 }))
+  seedFeed(on, many)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'clear' })
+  await ui.press({ key: 'hidden' })
+  expect((await ui.findAll({ type: 'Text', text: /^Put back$/ })).length).toBe(20)
+  expect(await ui.find({ type: 'Text', text: /^10 more$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('Clear board leaves the list of what is off the board folded', async ($, on) => {
+  seedFeed(on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'remove:login' })
+  await ui.press({ key: 'hidden' })
+  await ui.press({ key: 'add:login' })
+  await ui.press({ key: 'clear' })
+  expect(await ui.find({ type: 'Text', text: /^Hidden \(\d+\)$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Removed from your board$/ })).toBeUndefined()
   await ui.unmount()
 })
