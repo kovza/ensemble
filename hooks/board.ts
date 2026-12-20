@@ -47,7 +47,8 @@ export function toTile(d: Digest, live: Live | undefined, state: BoardState, now
     id: d.id,
     source: d.isCloud ? 'cloud' : 'claude-code',
     sourceName: d.isCloud ? 'Cloud' : baseName(d.cwd ?? live?.cwd) || 'Claude Code',
-    title: d.title || live?.name || 'Untitled session',
+    // A title that only repeats the reply under it gives way to the session's own name.
+    title: (echoesReply(d) ? '' : d.title) || live?.name || 'Untitled session',
     status: statusOf(d, live, now),
     lastReply: d.lastReply,
     changedAt: Math.max(d.lastActivityMs, live?.updatedAt ?? 0),
@@ -109,12 +110,35 @@ function isEligible(t: Tile, state: BoardState): boolean {
  */
 export function byThread(digests: Digest[]): Digest[] {
   const newest = new Map<string, Digest>()
+  const named = new Map<string, Digest>() // the thread's best name: the strongest kind, then its earliest session
   for (const d of digests) {
     if (!d.threadKey) continue
     const seen = newest.get(d.threadKey)
     if (!seen || d.lastActivityMs > seen.lastActivityMs) newest.set(d.threadKey, d)
+    const best = named.get(d.threadKey)
+    if (d.title && (!best || TITLE_RANK[d.titleFrom] > TITLE_RANK[best.titleFrom] ||
+      (TITLE_RANK[d.titleFrom] === TITLE_RANK[best.titleFrom] && d.lastActivityMs < best.lastActivityMs))) named.set(d.threadKey, d)
   }
-  return digests.filter(d => !d.threadKey || newest.get(d.threadKey) === d)
+  // Each wake's own title is only its first reply; the thread keeps the name it started with.
+  return digests.filter(d => !d.threadKey || newest.get(d.threadKey) === d).map(d => {
+    const best = d.threadKey ? named.get(d.threadKey) : undefined
+    return best && best !== d && TITLE_RANK[best.titleFrom] >= TITLE_RANK[d.titleFrom]
+      ? { ...d, title: best.title, titleFrom: best.titleFrom }
+      : d
+  })
+}
+
+/** How strong a title's source is: a later, weaker one never replaces a stronger one. */
+export const TITLE_RANK: Record<Digest['titleFrom'], number> = { custom: 4, ai: 3, prompt: 2, reply: 1, none: 0 }
+
+/**
+ * Whether a title taken from Claude's first reply is the first line of its latest reply, as the
+ * parser cut it: the same line, not one that merely starts the same way.
+ */
+function echoesReply(d: Digest): boolean {
+  if (d.titleFrom !== 'reply' || !d.title) return false
+  const line = d.lastReply.slice(0, 4000).split('\n').map(l => l.replace(/^[#>*\-\s]+/, '').trim()).find(Boolean) ?? ''
+  return line.slice(0, 120) === d.title
 }
 
 /** Every session id of the thread `id` belongs to; just `id` outside a thread. */

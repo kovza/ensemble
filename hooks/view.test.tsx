@@ -388,3 +388,23 @@ test('a cloud conversation loads without holding up the board, and says so when 
   expect(await ui.find({ type: 'Text', text: /3 on your board/ })).toBeDefined() // the board still draws
   await ui.unmount()
 })
+
+test('in the editor panel the pin and × are glyphs, and the title is plain text with a › that opens it', async ($, on) => {
+  seedFeed(on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  const labels = async () => (await ui.findAll({ type: 'Button' })).map(b => b.props.label)
+  expect((await labels()).filter(l => l === '○').length).toBe(2)
+  expect((await labels()).filter(l => l === '×').length).toBe(2)
+  expect(await labels()).not.toContain('Pin')
+  expect(await labels()).not.toContain('Remove from board')
+  // The title is not a button there: no Button carries it as its label.
+  expect(await labels()).not.toContain('Fix the login flow')
+  expect(await ui.find({ type: 'Text', text: /^Fix the login flow$/ })).toBeDefined()
+  await ui.press({ key: 'pin:login' })
+  expect(await labels()).toContain('●')
+  await ui.press({ key: 'pin:login' })
+  // Its › opens the conversation.
+  await ui.press({ key: 'open:login' })
+  expect(await ui.find({ type: 'Text', text: /^Board$/ })).toBeDefined()
+  await ui.unmount()
+})

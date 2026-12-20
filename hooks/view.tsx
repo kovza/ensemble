@@ -179,6 +179,47 @@ function rowsOf(text: string, width: number): number {
 const REPLY_LINES = 3
 /** Offer "Show all" a little early: proportional text can wrap more than the estimate. */
 const SHOW_ALL_AT = 2
+
+/**
+ * A small control drawn as its icon. The editor panel and the phones draw a Button's label rather
+ * than an Svg inside it, so there the label is the glyph itself, as in the terminal.
+ */
+function tool(E: E, key: string, name: keyof typeof ICONS, label: string, alt: string, onPress: () => void) {
+  const { Button, Text } = E
+  if (SURFACE === 'vscode' || SURFACE === 'mobile') {
+    return (
+      <Button key={key} plain label={GLYPH[name]} onPress={onPress}>
+        <Text color={name === 'pinned' ? PIN_ON : GRAY}>{GLYPH[name]}</Text>
+      </Button>
+    )
+  }
+  return <Button key={key} plain label={label} onPress={onPress}>{icon(E, name, alt)}</Button>
+}
+
+/**
+ * The title, two lines at most, left-aligned. The desktop app draws a plain Button at its text's own
+ * width, so there it is a card as wide as the tile's inside. The editor panel draws any Button as a
+ * boxed, centered control, so there the title is plain text with a small › beside it that opens it.
+ */
+function drawTitle(E: E, t: Tile, width: number, act: BoardActions) {
+  const { Box, Button, Text } = E
+  const text = <Text weight="semibold" maxLines={TITLE_LINES}>{t.title}</Text>
+  if (SURFACE === 'vscode') {
+    return (
+      <Box flexDirection="row" alignItems="flex-start" gap={1}>
+        <Box flexGrow={1} flexShrink={1} minWidth={0}>{text}</Box>
+        <Button key={`open:${t.id}`} plain label="›" onPress={() => act.open(t.id)}>
+          <Text color={GRAY}>›</Text>
+        </Button>
+      </Box>
+    )
+  }
+  return (
+    <Button key={`open:${t.id}`} plain label={t.title} onPress={() => act.open(t.id)}>
+      {SURFACE === 'desktop' ? <Box width={Math.max(1, width - 2)}>{text}</Box> : text}
+    </Button>
+  )
+}
 const TITLE_LINES = 2
 
 function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number, seenAt: number, act: BoardActions) {
@@ -210,23 +251,11 @@ function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number
         </Box>
         {/* Always there: an outline pin, or a filled one once pinned; then the × that takes this tile off. */}
         <Box flexShrink={0} flexDirection="row" alignItems="center" gap={1}>
-          <Button key={`pin:${t.id}`} plain label={t.isPinned ? 'Unpin' : 'Pin'} onPress={() => act.pin(t.id)}>
-            {icon(E, t.isPinned ? 'pinned' : 'pin', t.isPinned ? 'Pinned' : 'Pin')}
-          </Button>
-          <Button key={`remove:${t.id}`} plain label="Remove from board" onPress={() => act.remove(t.id)}>
-            {icon(E, 'close', 'Remove from board')}
-          </Button>
+          {tool(E, `pin:${t.id}`, t.isPinned ? 'pinned' : 'pin', t.isPinned ? 'Unpin' : 'Pin', t.isPinned ? 'Pinned' : 'Pin', () => act.pin(t.id))}
+          {tool(E, `remove:${t.id}`, 'close', 'Remove from board', 'Remove from board', () => act.remove(t.id))}
         </Box>
       </Box>
-      {/* Two lines at most. The desktop app draws a plain Button at its text's own width, so there the
-          title is a card as wide as the tile's inside; elsewhere the Text is drawn in place and wraps. */}
-      <Button key={`open:${t.id}`} plain label={t.title} onPress={() => act.open(t.id)}>
-        {SURFACE === 'desktop' ? (
-          <Box width={Math.max(1, width - 2)}>
-            <Text weight="semibold" maxLines={TITLE_LINES}>{t.title}</Text>
-          </Box>
-        ) : <Text weight="semibold" maxLines={TITLE_LINES}>{t.title}</Text>}
-      </Button>
+      {drawTitle(E, t, width, act)}
       {t.question ? drawQuestion(E, `q:${t.id}`, t.question) : null}
       {t.lastReply ? (
         <Box

@@ -6,7 +6,7 @@
 // Text taken from a session is masked for secrets before it is kept or drawn.
 import type { EngineInterface } from 'claude-code'
 import type { ChatMessage, Digest, Live, Question } from '../types'
-import { baseName } from './board'
+import { baseName, TITLE_RANK } from './board'
 import { readCloud } from './cloud'
 import { isCredentialFile, redact } from './secrets.mjs'
 import { parseConversation, parseDigest, parseLive, threadIn, wasSpawned } from './transcript'
@@ -205,7 +205,6 @@ async function deepThread($: $, f: File, from: number, to: number): Promise<stri
   }
   return undefined
 }
-const TITLE_RANK = { custom: 4, ai: 3, prompt: 2, reply: 1, none: 0 } as const
 
 async function digestOf($: $, f: File): Promise<Digest> {
   const cached = digests.get(f.id)

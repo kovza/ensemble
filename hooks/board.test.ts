@@ -341,3 +341,28 @@ test('closing a pinned tile lets go of its pin, and Undo brings both back', asyn
   expect(undone.removed).toBeUndefined()
   expect(ids(rules.compose(undone, ds, [], NOW))).toEqual(['a', 'b'])
 })
+
+test('a thread keeps the name it started with; a title that only repeats the reply gives way', async () => {
+  const first = digest('w1', 60, { threadKey: 'T', title: 'I will start with the setup check.', titleFrom: 'reply' })
+  const last = digest('w2', 1, {
+    threadKey: 'T', title: 'I updated the description of pull request 2.', titleFrom: 'reply',
+    // A reply-based title is the reply's first line, as the parser cuts it.
+    lastReply: 'I updated the description of pull request 2.\n\nI read it back and it matches.',
+  })
+  const tile = rules.compose(rules.EMPTY_BOARD, [first, last], [], NOW).tiles[0]
+  expect(tile?.id).toBe('w2')
+  expect(tile?.title).toBe('I will start with the setup check.')
+  // A stronger name from any wake wins over a reply's line.
+  const named = digest('w3', 30, { threadKey: 'T', title: 'Decoder work', titleFrom: 'ai' })
+  expect(rules.compose(rules.EMPTY_BOARD, [first, last, named], [], NOW).tiles[0]?.title).toBe('Decoder work')
+  // Alone, the echo gives way to the session's own name, or to Untitled session.
+  const alone = { ...last, threadKey: undefined }
+  expect(rules.toTile(alone, { ...live('w2', 'idle'), name: 'decoder' }, rules.EMPTY_BOARD, NOW).title).toBe('decoder')
+  expect(rules.toTile(alone, undefined, rules.EMPTY_BOARD, NOW).title).toBe('Untitled session')
+  // A reply that only starts the same way is not a repeat.
+  const near = { ...alone, title: 'Let me check.', lastReply: 'Let me check the logs first.' }
+  expect(rules.toTile(near, undefined, rules.EMPTY_BOARD, NOW).title).toBe('Let me check.')
+  // A title from a typed prompt is kept even when the reply repeats it.
+  const typed = { ...alone, titleFrom: 'prompt' as const }
+  expect(rules.toTile(typed, undefined, rules.EMPTY_BOARD, NOW).title).toBe(last.title)
+})

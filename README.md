@@ -27,7 +27,8 @@ Each tile shows:
 
 - A dot, if it changed since you last opened the board
 - The source icon and name (the project folder)
-- The session title, wrapped inside the tile (two lines at most)
+- The session title, wrapped inside the tile (two lines at most). A title
+  that would only repeat Claude's reply gives way to the session's own name
 - Status: Working, Needs you, Waiting on someone else, Done, or Failed. Needs
   you means a question or plan is waiting, or Claude's last reply asks you
   something (a question, a decision, a merge or a review; for a week)
@@ -35,7 +36,7 @@ Each tile shows:
   three lines, with a toggle to show all
 - How long ago it last changed
 - A pin on every tile: an outline pin, filled once pinned (in the terminal,
-  ○, or ● when pinned).
+  the editor panel and the phone apps, ○, or ● when pinned).
 - A × beside the pin that takes just that tile off the board (a pinned tile
   is unpinned too). **Tile hidden · Undo** brings it straight back. Otherwise
   it stays off, through Refresh too, until Claude replies in that session
@@ -52,13 +53,16 @@ decides, not the text.
 
 A Project thread that was woken several times has one tile, not one per wake:
 each wake starts a new session with its own transcript, and the newest stands
-for the thread. A pin made on an earlier wake stays on the thread.
+for the thread. The tile takes the thread's best name: one Claude Code gave
+any of its sessions, else the one it started with. A pin made on an earlier
+wake stays on the thread.
 
 If Claude asked a question, its options show as lettered rows with the
 recommended one marked. An answered question shows only the pick.
 
-Click a tile's title to open the conversation beside the board (up to its
-latest 400 messages; for a cloud session, its most recent part), in
+Click a tile's title (in the editor panel, the › beside it) to open the
+conversation beside the board (up to its latest 400 messages; for a cloud
+session, its most recent part), in
 Claude's chat style: your messages in gray bubbles on the right, replies as
 plain text. On a narrow window the conversation takes the board's place, with a
 **Board** button to go back. Sessions in the cloud show a cloud icon.
