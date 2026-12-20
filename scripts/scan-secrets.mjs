@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Secret scan for this repo. Fails when a file looks like it holds a key,
-// token or password, or is a credential file by name. It prints the file,
+// token or password, is a credential file by name, or names a real home folder. It prints the file,
 // line and kind of secret, never the secret itself.
 //
 //   node scripts/scan-secrets.mjs            every file git tracks or would add
@@ -57,13 +57,28 @@ function secretsIn(where, text) {
   return out
 }
 
+// A home folder names its owner: only these made-up ones may appear (in tests and docs).
+const HOME = /(?:\/(?:Users|home)\/|\b[A-Za-z]:(?:\\{1,2}|\/)Users(?:\\{1,2}|\/))([A-Za-z0-9._-]{1,64})/g
+const MADE_UP_HOMES = new Set(['someone', 'user', 'demo', 'example', 'name', 'me', 'you'])
+
+/** Where `text` names a real person's home folder: `where:line: names a home folder`, never the name. */
+function homesIn(where, text) {
+  const out = []
+  for (const m of text.matchAll(HOME)) {
+    if (MADE_UP_HOMES.has(m[1].toLowerCase())) continue
+    out.push(`${where}:${text.slice(0, m.index).split('\n').length}: names a home folder; use a made-up one such as /home/someone`)
+  }
+  return out
+}
+
 /** Byte for byte (latin1) with NULs dropped, so binary and UTF-16 text are read as well; every pattern is ASCII. */
 const textOf = bytes => bytes.toString('latin1').replace(/\0/g, '')
 
 if (message !== undefined) {
   let problems
   try {
-    problems = secretsIn('commit message', textOf(readFileSync(message)))
+    const text = textOf(readFileSync(message))
+    problems = [...secretsIn('commit message', text), ...homesIn('commit message', text)]
   } catch {
     problems = ['commit message: could not be read']
   }
@@ -101,7 +116,8 @@ for (const file of files) {
     continue
   }
   if (!bytes) continue
-  problems.push(...secretsIn(shown, textOf(bytes)))
+  const text = textOf(bytes)
+  problems.push(...secretsIn(shown, text), ...homesIn(shown, text))
 }
 
 if (problems.length > 0) {

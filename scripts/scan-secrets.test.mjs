@@ -55,6 +55,22 @@ test('clean files pass', () => {
   assert.equal(r.status, 0)
 })
 
+test('a real home folder fails the scan, without printing its name; made-up ones pass', () => {
+  const who = 'jo' + 'rdan'
+  const dir = repo({
+    'a.md': `see /Users/${who}/work\n`,
+    'b.ts': `const p = 'C:\\\\Users\\\\${who}\\\\x'\n`,
+    'c.ts': "const ok = ['/home/someone/.claude', '/Users/someone/x', 'C:\\\\Users\\\\someone']\n",
+  })
+  const r = scan(dir)
+  rmSync(dir, { recursive: true, force: true })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /a\.md:1: names a home folder/)
+  assert.match(r.stderr, /b\.ts:1: names a home folder/)
+  assert.doesNotMatch(r.stderr, /c\.ts/)
+  assert.doesNotMatch(r.stderr + r.stdout, new RegExp(who))
+})
+
 test('this repo passes its own scan', () => {
   const r = scan(join(here, '..'))
   assert.equal(r.status, 0, r.stderr)

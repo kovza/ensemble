@@ -6,11 +6,32 @@ import type { ChatMessage, Digest, Live, Question, QuestionOption } from '../typ
 type Block = { type?: string; text?: string; id?: string; name?: string; input?: any; tool_use_id?: string; content?: unknown; is_error?: boolean }
 type Row = Record<string, any>
 
-const RECOMMENDED = /\s*\(recommended\)\s*$/i
+const RECOMMENDED = '(recommended)'
+/** Whether an option label ends with "(Recommended)", and the label without it. A plain scan: no regex. */
+function recommended(raw: string): { label: string; isRecommended: boolean } {
+  const end = raw.trimEnd()
+  const isRecommended = end.toLowerCase().endsWith(RECOMMENDED)
+  return { label: (isRecommended ? end.slice(0, -RECOMMENDED.length) : end).trim(), isRecommended }
+}
 const INTERRUPTED = '[Request interrupted by user'
 // Text the app injects into user rows, not typed by the person.
 const MACHINE_TAG = /^<(?!pasted_content\b)([a-z][a-z0-9]*[-_][a-z0-9_-]*|wake|relay|tick)[\s>]/
-const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g
+const REMINDER_OPEN = '<system-reminder>'
+const REMINDER_CLOSE = '</system-reminder>'
+/** Text with each injected reminder block taken out. Linear: one pass with indexOf. */
+function withoutReminders(text: string): string {
+  let out = ''
+  let at = 0
+  while (at < text.length) {
+    const open = text.indexOf(REMINDER_OPEN, at)
+    if (open < 0) break
+    const close = text.indexOf(REMINDER_CLOSE, open + REMINDER_OPEN.length)
+    if (close < 0) break // an unclosed block stays as it is
+    out += text.slice(at, open)
+    at = close + REMINDER_CLOSE.length
+  }
+  return out + text.slice(at)
+}
 
 /** Splits JSONL into parsed rows. With isTail, the first (possibly cut) line is dropped. */
 export function parseRows(text: string, isTail = false): Row[] {
@@ -46,7 +67,7 @@ export function typedText(row: Row): string {
   if (origin === 'peer' || origin === 'task-notification') return ''
   const parts: string[] = []
   for (const raw of textOf(row)) {
-    const text = raw.replace(REMINDER, '').trim()
+    const text = withoutReminders(raw).trim()
     if (!text || MACHINE_TAG.test(text)) continue
     const kept = text.split('\n').filter((line) => !line.trim().startsWith('[Request interrupted')).join('\n').trim()
     if (kept) parts.push(kept)
@@ -92,7 +113,7 @@ function answerFor(questionText: string, found: { row: Row; block: Block }): str
 
 /** Maps an answer string back to option labels where it matches; typed text stays as is. */
 function mapAnswer(answer: string, options: QuestionOption[]): string[] {
-  const norm = (s: string) => s.replace(RECOMMENDED, '').trim().toLowerCase()
+  const norm = (s: string) => recommended(s).label.toLowerCase()
   const find = (s: string) => options.find((o) => norm(o.label) === norm(s))?.label
   const whole = find(answer)
   if (whole) return [whole]
@@ -108,7 +129,7 @@ export function toQuestion(use: Block, results: Map<string, { row: Row; block: B
   if (!first || typeof first.question !== 'string') return undefined
   const options: QuestionOption[] = (Array.isArray(first.options) ? first.options : []).map((o: any) => {
     const raw = typeof o?.label === 'string' ? o.label : String(o?.label ?? '')
-    const option: QuestionOption = { label: raw.replace(RECOMMENDED, '').trim(), isRecommended: RECOMMENDED.test(raw) }
+    const option: QuestionOption = recommended(raw)
     if (typeof o?.description === 'string') option.description = o.description
     return option
   })

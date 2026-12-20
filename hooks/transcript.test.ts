@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { asksPerson, isRealUserPrompt, parseConversation, parseDigest, parseLive, threadIn, wasSpawned } from './transcript'
+import { asksPerson, isRealUserPrompt, parseConversation, parseDigest, parseLive, threadIn, typedText, wasSpawned } from './transcript'
 
 // Synthetic fixtures only: invented text, no real paths or content.
 let n = 0
@@ -315,4 +315,15 @@ test('asksPerson runs in linear time on large odd input', async () => {
 test('a digest says when the reply asks the person something', async () => {
   expect(parseDigest('s', jsonl(user('go'), asst('m1', [say('Done. Should I merge it?')]))).asksYou).toBe(true)
   expect(parseDigest('s', jsonl(user('go'), asst('m1', [say('Done. The tests pass.')]))).asksYou).toBeUndefined()
+})
+
+test('reminder blocks come out in linear time, and an unclosed one stays', async () => {
+  const open = '<system-' + 'reminder>'
+  const close = '</system-' + 'reminder>'
+  const row = (text: string) => ({ type: 'user', message: { role: 'user', content: text } })
+  expect(typedText(row(`a ${open}x${close} b ${open}y`))).toBe(`a  b ${open}y`)
+  const odd = (open + 'z').repeat(40_000)
+  const started = Date.now()
+  typedText(row(odd))
+  expect(Date.now() - started).toBeLessThan(200)
 })
