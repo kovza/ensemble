@@ -90,23 +90,6 @@ claude plugin update ensemble-board@ensemble
 
 Then start a new session.
 
-### Moving from `ensemble@ensemble`
-
-Before 1.2.0 the plugin was installed as `ensemble`; it is now
-`ensemble-board`. Updating the marketplace moves you over: Claude Code
-renames it in your settings, Refresh speed included, and loads it under the
-new name in your next session. If the board doesn't show, run
-`/reload-plugins`, or install it again:
-
-```
-claude plugin marketplace update ensemble
-claude plugin install ensemble-board@ensemble
-```
-
-Pins, closed tiles and Freeze start fresh, since Claude Code keeps a
-plugin's saved data under its name. The old data is in
-`~/.claude/plugins/store/ensemble_*.json`; delete it once you've moved.
-
 ### Remove
 
 - **Terminal prompt:** `/plugin uninstall ensemble-board`. To keep it but turn it
