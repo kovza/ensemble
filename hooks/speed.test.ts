@@ -88,7 +88,7 @@ test('with Refresh speed Local only, opening a cloud tile left from before makes
     cloudCalls++
     return { value: [] } as never
   })
-  const ui = await $.ui.mount({ plugin: 'ensemble', component: 'Pane', requestId: 'ensemble', props: { title: 'Ensemble', isFocused: false, bodyColumns: 140, placement: 'full', scroll: { offset: 0, bodyRows: 40 }, view: {} }, surface: 'desktop' })
+  const ui = await $.ui.mount({ plugin: 'ensemble-board', component: 'Pane', requestId: 'ensemble', props: { title: 'Ensemble', isFocused: false, bodyColumns: 140, placement: 'full', scroll: { offset: 0, bodyRows: 40 }, view: {} }, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /Couldn't load this conversation/ })).toBeDefined()
   expect(cloudCalls).toBe(0)
   await ui.unmount()

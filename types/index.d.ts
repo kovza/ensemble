@@ -121,7 +121,7 @@ export type BoardState = {
 
 declare module 'claude-code' {
   interface PluginState {
-    ensemble: {
+    'ensemble-board': {
       /** Digests of the newest transcripts plus live state, refreshed by the timer. */
       feed: Shaped<{ digests: Digest[]; live: Live[]; readAt: number }>
       board: Shaped<BoardState>

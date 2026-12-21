@@ -1,7 +1,7 @@
 // The only file that reads from disk. It reads, and never writes:
 //   <config root>/sessions/<pid>.json             live status of running sessions
 //   <config root>/projects/<project>/<id>.jsonl   transcripts
-// through Claude Code's own file API ($.fs). Nothing else is opened: every
+// through Claude Code's own file API. Nothing else is opened: every
 // read passes `readable`, which refuses any other path and any credential file.
 // Text taken from a session is masked for secrets before it is kept or drawn.
 import type { EngineInterface } from 'claude-code'
@@ -10,8 +10,6 @@ import { baseName, TITLE_RANK } from './board'
 import { readCloud } from './cloud'
 import { isCredentialFile, redact } from './secrets.mjs'
 import { parseConversation, parseDigest, parseLive, threadIn, wasSpawned } from './transcript'
-
-type $ = EngineInterface
 
 /** How many of the newest transcripts are digested each pass. */
 const NEWEST = 48
@@ -43,7 +41,7 @@ export function rootOf(transcriptPath: string): string | undefined {
   return /^(.+)\/projects\/[^/]+\/[^/]+\.jsonl$/.exec(transcriptPath.replace(/\\/g, '/'))?.[1]
 }
 
-async function configRoot($: $): Promise<string> {
+async function configRoot($: EngineInterface): Promise<string> {
   const root = rootOf((await $.session.info()).transcriptPath)
   if (!root) throw new Error('this session keeps no transcript, so its configuration folder is unknown')
   return root
@@ -68,7 +66,7 @@ let maskedChars = 0
 export const maskCacheChars = () => maskedChars
 const MASKED_MAX_CHARS = 8_000_000
 /** Text with secrets masked: by this mod's own patterns, then by Claude Code's. Never logged. */
-async function clean($: $, text: string): Promise<string> {
+async function clean($: EngineInterface, text: string): Promise<string> {
   if (!text) return text
   const hit = masked.get(text)
   if (hit !== undefined) {
@@ -104,7 +102,7 @@ async function clean($: $, text: string): Promise<string> {
   return out
 }
 
-async function cleanQuestion($: $, q: Question | undefined): Promise<Question | undefined> {
+async function cleanQuestion($: EngineInterface, q: Question | undefined): Promise<Question | undefined> {
   if (!q) return q
   return {
     ...q,
@@ -120,11 +118,11 @@ async function cleanQuestion($: $, q: Question | undefined): Promise<Question | 
 }
 
 /** Only the project folder's name is kept, masked, never the whole path. */
-async function folderOf($: $, cwd: string | undefined): Promise<string | undefined> {
+async function folderOf($: EngineInterface, cwd: string | undefined): Promise<string | undefined> {
   return cwd ? clean($, baseName(cwd)) : undefined
 }
 
-export async function cleanDigest($: $, d: Digest): Promise<Digest> {
+export async function cleanDigest($: EngineInterface, d: Digest): Promise<Digest> {
   const out = { ...d, cwd: await folderOf($, d.cwd), title: await clean($, d.title), lastReply: await clean($, d.lastReply), question: await cleanQuestion($, d.question) }
   // A thread id is session text too: one that looks like a secret is dropped, never kept or used to group.
   // Only this mod's own patterns judge it, so a real id is never dropped by a broader masker.
@@ -132,13 +130,13 @@ export async function cleanDigest($: $, d: Digest): Promise<Digest> {
   return out
 }
 
-export async function cleanMessages($: $, messages: ChatMessage[]): Promise<ChatMessage[]> {
+export async function cleanMessages($: EngineInterface, messages: ChatMessage[]): Promise<ChatMessage[]> {
   return Promise.all(messages.map(async m => ({ ...m, text: await clean($, m.text), question: await cleanQuestion($, m.question) })))
 }
 
 /** The config root this pass read under; every read checks against it. */
 let rootDir = ''
-function list($: $, dir: string) {
+function list($: EngineInterface, dir: string) {
   return $.fs.list(dir).catch(() => [])
 }
 
@@ -148,7 +146,7 @@ function prune<V>(cache: Map<string, V>, seen: Set<string>) {
 }
 
 /** Live state of every running session; a file is read again only when it changed. */
-async function readLive($: $, root: string): Promise<Live[]> {
+async function readLive($: EngineInterface, root: string): Promise<Live[]> {
   const dir = join(root, 'sessions')
   const entries = (await list($, dir)).filter(f => f.kind === 'file' && /^\d+\.json$/.test(f.name))
   const out: Live[] = []
@@ -171,7 +169,7 @@ async function readLive($: $, root: string): Promise<Live[]> {
 }
 
 /** Every top-level transcript, newest first. Subagent transcripts live in subfolders and are skipped. */
-async function transcripts($: $, root: string): Promise<File[]> {
+async function transcripts($: EngineInterface, root: string): Promise<File[]> {
   const projects = join(root, 'projects')
   const files: File[] = []
   for (const p of await list($, projects)) {
@@ -194,7 +192,7 @@ const DEEP_PER_PASS = 4
 let deepLeft = DEEP_PER_PASS
 
 /** The thread of a spawned session, from its first wake row between `from` and `to`. */
-async function deepThread($: $, f: File, from: number, to: number): Promise<string | undefined> {
+async function deepThread($: EngineInterface, f: File, from: number, to: number): Promise<string | undefined> {
   for (let at = from; at < to && at < from + DEEP_MAX; at += DEEP_STEP) {
     // Each step starts a little early, so a row cut at the edge of one is whole in the next.
     // The last runs a little into the end already read, whose first line that read cut.
@@ -206,7 +204,7 @@ async function deepThread($: $, f: File, from: number, to: number): Promise<stri
   return undefined
 }
 
-async function digestOf($: $, f: File): Promise<Digest> {
+async function digestOf($: EngineInterface, f: File): Promise<Digest> {
   const cached = digests.get(f.id)
   if (same(cached, f)) return cached!.digest
 
@@ -271,7 +269,7 @@ async function digestOf($: $, f: File): Promise<Digest> {
  * One pass: the live state, and digests of the newest transcripts plus any
  * `wanted` ids (pinned ones) and running sessions that are older.
  */
-export async function readFeed($: $, wanted: string[], cloudMs?: number): Promise<{ digests: Digest[]; live: Live[] }> {
+export async function readFeed($: EngineInterface, wanted: string[], cloudMs?: number): Promise<{ digests: Digest[]; live: Live[] }> {
   const root = await configRoot($)
   rootDir = root
   deepLeft = DEEP_PER_PASS
@@ -369,7 +367,7 @@ function bytesOf(base64: string): Uint8Array {
 let open: { id: string; path: string; tail: Tail; messages: ChatMessage[] } | undefined
 
 /** The conversation of one session, for the side panel; `isCut` when older text was left out. */
-export async function readConversation($: $, id: string): Promise<{ messages: ChatMessage[]; isCut: boolean }> {
+export async function readConversation($: EngineInterface, id: string): Promise<{ messages: ChatMessage[]; isCut: boolean }> {
   const path = paths.get(id)
   if (!path) return { messages: [], isCut: false }
   const { size } = await $.fs.stat(readable(rootDir, path))

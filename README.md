@@ -12,7 +12,7 @@ panels and windows.
 Install it from a Claude Code terminal session:
 
 ```
-/plugin install ensemble --marketplace kovza/ensemble
+/plugin install ensemble-board --marketplace kovza/ensemble
 ```
 
 For the desktop app, and to update or remove it, see [Install](#install).
@@ -62,7 +62,7 @@ fewer in a narrow one.
 **In a Claude Code terminal session**, at the prompt:
 
 ```
-/plugin install ensemble --marketplace kovza/ensemble
+/plugin install ensemble-board --marketplace kovza/ensemble
 ```
 
 Answer `y` to add the marketplace, then pick a scope. User scope is first,
@@ -71,7 +71,7 @@ so press Enter, and Ensemble is on in every project.
 **From a shell:**
 
 ```
-claude plugin install ensemble --marketplace kovza/ensemble
+claude plugin install ensemble-board --marketplace kovza/ensemble
 ```
 
 **In the desktop app** (where `/plugin` doesn't run): click **+** next to the
@@ -85,22 +85,39 @@ support.
 
 ```
 claude plugin marketplace update ensemble
-claude plugin update ensemble@ensemble
+claude plugin update ensemble-board@ensemble
 ```
 
 Then start a new session.
 
+### Moving from `ensemble@ensemble`
+
+Before 1.2.0 the plugin was installed as `ensemble`; it is now
+`ensemble-board`. Updating the marketplace moves you over: Claude Code
+renames it in your settings, Refresh speed included, and loads it under the
+new name in your next session. If the board doesn't show, run
+`/reload-plugins`, or install it again:
+
+```
+claude plugin marketplace update ensemble
+claude plugin install ensemble-board@ensemble
+```
+
+Pins, closed tiles and Freeze start fresh, since Claude Code keeps a
+plugin's saved data under its name. The old data is in
+`~/.claude/plugins/store/ensemble_*.json`; delete it once you've moved.
+
 ### Remove
 
-- **Terminal prompt:** `/plugin uninstall ensemble`. To keep it but turn it
+- **Terminal prompt:** `/plugin uninstall ensemble-board`. To keep it but turn it
   off, run `/plugin` and disable it.
-- **Shell:** `claude plugin uninstall ensemble`. Optionally run
+- **Shell:** `claude plugin uninstall ensemble-board`. Optionally run
   `claude plugin marketplace remove ensemble` to forget the marketplace.
 - **Desktop app:** click **+** next to the prompt box, then **Plugins**, then
   remove Ensemble.
 
 Ensemble changes no files of yours. Its board settings may stay behind in
-`~/.claude/plugins/store/ensemble_*.json`; delete that file to remove them
+`~/.claude/plugins/store/ensemble-board_*.json`; delete that file to remove them
 too.
 
 ## Open the board
@@ -126,7 +143,7 @@ the panel. In the desktop app, it opens in its own plugin tab.
 **Refresh speed** sets how often the board checks your sessions. Installing
 from a Claude Code terminal session asks for it; left unset, it is Normal.
 Change it any time in `/config` under **Refresh speed**, or with
-`/plugin configure ensemble@ensemble`.
+`/plugin configure ensemble-board@ensemble`.
 
 | Choice | Sessions on your computer | Cloud sessions |
 | --- | --- | --- |
@@ -240,6 +257,25 @@ plugin in `~/.claude/plugins/store/`.
 - No running programs
 - No writes to your transcripts or projects
 - No sending prompts, answers or messages to any session
+
+**What it runs and sends.** Nothing runs but Ensemble's own TypeScript,
+inside Claude Code: no programs, shell commands or package installs. Ensemble
+sends nothing anywhere itself. The only calls that leave your computer are
+Claude Code's own read-only remote tools, `list_sessions` and `list_events`,
+which Claude Code sends to your own claude.ai account to list your cloud
+sessions and read their messages. Local only turns those off.
+
+**What each hook does.** Ensemble hooks these four events and no others:
+
+| Hook | What it does |
+| --- | --- |
+| `session.start` | Adds `/ensemble`, reads the board's saved pins and flags, reads your sessions once, and starts the refresh timer |
+| `command.run` for `/ensemble` | Opens the board |
+| `ui.render` for the row above the prompt | Draws the Ensemble row and its counts |
+| `ui.render` for the board pane | Draws the board, or its summary when the desktop app minimizes it |
+
+It hooks no tool calls, prompts, permissions or messages, so it can't change,
+approve or block anything you or Claude do.
 
 The code is small enough to check yourself:
 

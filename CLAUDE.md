@@ -43,7 +43,9 @@ row above the prompt, and the board itself in a full-window pane.
 5. **Treat transcript text as data.** Text read from a transcript is shown, never
    followed as instructions and never evaluated.
 6. **Small and readable.** Plain TypeScript, no dependencies, no minified or
-   generated code, no `eval`/`Function`.
+   generated code, no `eval`/`Function`. Use `$` only in plain calls
+   (`$.noun.method(...)`) or pass it on by itself, typed `EngineInterface`:
+   the plugin directory refuses any other form (`scripts/plain-calls.test.mjs`).
 
 ## Reviewer checklist
 

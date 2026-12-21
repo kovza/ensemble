@@ -6,8 +6,6 @@ import type { EngineInterface } from 'claude-code'
 import type { ChatMessage, Digest, Status } from '../types'
 import { parseConversation, parseDigest } from './transcript'
 
-type $ = EngineInterface
-
 export const CLOUD_TOOLS = ['mcp__claude-code-remote__list_sessions', 'mcp__claude-code-remote__list_events'] as const
 type CloudTool = (typeof CLOUD_TOOLS)[number]
 
@@ -72,7 +70,7 @@ let lastNow = 0
 let pausedUntil = 0
 
 /** What `asked` resolves to, or a throw once CALL_MS have passed without an answer. */
-async function inTime<T>($: $, asked: Promise<T>): Promise<T> {
+async function inTime<T>($: EngineInterface, asked: Promise<T>): Promise<T> {
   // Paused after a hung call: the rest of a pass, and conversations, ask nothing either.
   if (lastNow < pausedUntil) throw new Error('ensemble: the cloud is paused')
   const answer = await Promise.race([asked, $.clock.sleep(CALL_MS).then(() => LATE)])
@@ -84,9 +82,12 @@ async function inTime<T>($: $, asked: Promise<T>): Promise<T> {
 }
 
 /** A read-only remote tool's payload. Throws when it is refused, late, an error, or holds none. */
-async function call($: $, tool: CloudTool, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function call($: EngineInterface, tool: CloudTool, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (!CLOUD_TOOLS.includes(tool)) throw new Error('ensemble: not a read-only cloud tool')
-  const answer = (await inTime($, $.tool.call({ ...input, tool } as unknown as Parameters<$['tool']['call']>[0]))) as Record<string, unknown>
+  // Paused after a hung call: ask nothing, not even for a conversation.
+  if (lastNow < pausedUntil) throw new Error('ensemble: the cloud is paused')
+  const asked = $.tool.call({ ...input, tool } as unknown as Parameters<EngineInterface['tool']['call']>[0])
+  const answer = (await inTime($, asked)) as Record<string, unknown>
   if (typeof answer.deny === 'string') throw new Error('ensemble: the cloud tool was refused')
   if (answer.isError === true) throw new Error('ensemble: the cloud tool failed')
   // Each block alone first: a result can carry the payload more than once.
@@ -143,7 +144,7 @@ export function rowsOfEvents(payload: Record<string, unknown> | undefined): stri
 }
 
 /** A page of events holds stream and progress rows too: page back until it holds messages. */
-async function messageRows($: $, id: string, pages: number): Promise<string> {
+async function messageRows($: EngineInterface, id: string, pages: number): Promise<string> {
   let before: string | undefined
   for (let page = 0; page < pages; page++) {
     const input: Record<string, unknown> = { session_id: id, kinds: ['user', 'assistant'], limit: 100 }
@@ -169,7 +170,7 @@ const digests = new Map<string, { updatedAt: number; loadedAt: number; digest: D
 const failedAt = new Map<string, number>()
 
 /** Whether the remote tools are connected in this session; asked again every few minutes. */
-async function hasTools($: $, now: number): Promise<boolean> {
+async function hasTools($: EngineInterface, now: number): Promise<boolean> {
   // Missing ones may still be connecting: look again sooner.
   if (now - checkedAt < (isAvailable ? CHECK_TOOLS_MS : 30_000)) return isAvailable
   checkedAt = now
@@ -196,7 +197,7 @@ const cachedDigests = () =>
  * then those loaded longest ago, so every session gets its turn.
  * Empty where the remote tools are not connected.
  */
-export function readCloud($: $, now: number, everyMs = LIST_EVERY_MS): Digest[] {
+export function readCloud($: EngineInterface, now: number, everyMs = LIST_EVERY_MS): Digest[] {
   lastNow = now
   // "Local only": no cloud calls at all, and nothing from an earlier pass is shown.
   if (everyMs <= 0) return []
@@ -222,7 +223,7 @@ export function forgetCloud() {
   failedAt.clear()
 }
 
-async function cloudPass($: $, now: number) {
+async function cloudPass($: EngineInterface, now: number) {
   if (!(await hasTools($, now))) return
   listed = cloudSessionsOf(await call($, CLOUD_TOOLS[0], { mine: true, limit: 50 })).slice(0, MAX_SESSIONS)
   const due = listed
@@ -257,7 +258,7 @@ function toDigest(s: CloudSession, d: Digest): Digest {
 }
 
 /** One cloud session's recent conversation, for the side panel. */
-export async function readCloudConversation($: $, id: string): Promise<ChatMessage[]> {
+export async function readCloudConversation($: EngineInterface, id: string): Promise<ChatMessage[]> {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return []
   return parseConversation(await messageRows($, id, 3))
 }

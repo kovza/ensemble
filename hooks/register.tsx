@@ -10,8 +10,6 @@ import { cleanMessages, readConversation, readFeed } from './sources'
 import { speedOf, SPEEDS, type Speed } from './speed'
 import { drawBand, drawScreen, type BandView, type BoardActions, type Chat } from './view'
 
-type $ = EngineInterface
-
 const BOARD_PANE = 'ensemble'
 /** How often sessions are checked: the Refresh speed setting, read when the module loads (a change reloads it). */
 let speed: Speed = SPEEDS.Normal
@@ -21,13 +19,13 @@ const STORE_KEY = 'board'
 /** When the person last opened the board: a time, nothing else. */
 const SEEN_KEY = 'seen'
 
-const feed = atom({ plugin: 'ensemble', key: 'feed' } as const, { digests: [], live: [], readAt: 0 }, { shape: 'feed-1' })
-const board = atom({ plugin: 'ensemble', key: 'board' } as const, rules.EMPTY_BOARD, { shape: 'board-1' })
-const openId = atom({ plugin: 'ensemble', key: 'openId' } as const, '')
-const expanded = atom({ plugin: 'ensemble', key: 'expanded' } as const, [] as string[])
-const loaded = atom({ plugin: 'ensemble', key: 'loaded' } as const, 0)
-const view = atom({ plugin: 'ensemble', key: 'view' } as const, { showAll: false, showHidden: false }, { shape: 'view-1' })
-const seenAt = atom({ plugin: 'ensemble', key: 'seenAt' } as const, 0)
+const feed = atom({ plugin: 'ensemble-board', key: 'feed' } as const, { digests: [], live: [], readAt: 0 }, { shape: 'feed-1' })
+const board = atom({ plugin: 'ensemble-board', key: 'board' } as const, rules.EMPTY_BOARD, { shape: 'board-1' })
+const openId = atom({ plugin: 'ensemble-board', key: 'openId' } as const, '')
+const expanded = atom({ plugin: 'ensemble-board', key: 'expanded' } as const, [] as string[])
+const loaded = atom({ plugin: 'ensemble-board', key: 'loaded' } as const, 0)
+const view = atom({ plugin: 'ensemble-board', key: 'view' } as const, { showAll: false, showHidden: false }, { shape: 'view-1' })
+const seenAt = atom({ plugin: 'ensemble-board', key: 'seenAt' } as const, 0)
 
 // Module variables start over on a reload; that is fine for these.
 let isReading = false
@@ -36,14 +34,14 @@ let lastSig = ''
 let storeVersion = -1
 
 /** Take the board from the store when another session changed it. */
-async function syncBoard($: $) {
+async function syncBoard($: EngineInterface) {
   const held = await $.store.get(STORE_KEY, { isVersioned: true })
   if (held.version <= storeVersion) return // ours, or older than a write this session just made
   storeVersion = held.version
   await update($, board, () => rules.asBoard(held.value))
 }
 
-async function tick($: $) {
+async function tick($: EngineInterface) {
   if (isReading) return
   isReading = true
   try {
@@ -71,7 +69,7 @@ async function tick($: $) {
  * Change the board's rules state. The store is shared by every open session, so
  * the change applies to what it holds now and lands only if nobody wrote between.
  */
-async function change($: $, fn: (s: BoardState, now: number) => BoardState) {
+async function change($: EngineInterface, fn: (s: BoardState, now: number) => BoardState) {
   const now = await $.clock.now()
   for (let tries = 0; tries < 5; tries++) {
     const held = await $.store.get(STORE_KEY, { isVersioned: true })
@@ -91,7 +89,7 @@ async function change($: $, fn: (s: BoardState, now: number) => BoardState) {
  * itself rather than a conversation left open last time. Only the person's press
  * or command asks.
  */
-async function openBoard($: $) {
+async function openBoard($: EngineInterface) {
   await update($, openId, () => '')
   // What changed since the last time the board was opened gets a dot.
   const [held, now] = await Promise.all([$.store.get(SEEN_KEY).catch(() => undefined), $.clock.now()])
@@ -105,12 +103,12 @@ function quietly(work: Promise<unknown>) {
   work.catch(() => undefined)
 }
 
-async function shownIds($: $): Promise<string[]> {
+async function shownIds($: EngineInterface): Promise<string[]> {
   const [state, f] = await Promise.all([read($, board), read($, feed)])
   return rules.compose(state, f.digests, f.live, await $.clock.now()).tiles.map(t => t.id)
 }
 
-function actions($: $): BoardActions {
+function actions($: EngineInterface): BoardActions {
   return {
     open: id => quietly(update($, openId, now => (now === id ? '' : id))),
     close: () => quietly(update($, openId, () => '')),
@@ -157,7 +155,7 @@ function actions($: $): BoardActions {
 }
 
 /** `work`, or a failure if it takes over a minute: a load never shows "Loading" for good. */
-async function withinMinute<T>($: $, work: Promise<T>): Promise<T> {
+async function withinMinute<T>($: EngineInterface, work: Promise<T>): Promise<T> {
   const late = Symbol('late')
   const answer = await Promise.race([work, $.clock.sleep(60_000).then(() => late)])
   if (answer === late) throw new Error('ensemble: took too long')
@@ -173,7 +171,7 @@ let cloudOpen: CloudChat | undefined
  * again only when the session changed, one request at a time, and not again
  * within a minute of a failed one.
  */
-function cloudConversation($: $, id: string, at: number, now: number): CloudChat {
+function cloudConversation($: EngineInterface, id: string, at: number, now: number): CloudChat {
   const c = cloudOpen
   // One load at a time: a session that changed while its load runs is asked again after.
   if (c && c.id === id && !c.isDone) return c
@@ -254,7 +252,7 @@ function bandOf(tiles: { status: string }[], readAt: number): BandView {
 }
 
 /** The conversation of the tile the person opened. */
-async function chatOf($: $, d: Digest, now: number): Promise<Chat> {
+async function chatOf($: EngineInterface, d: Digest, now: number): Promise<Chat> {
   const title = d.title || 'Conversation'
   if (d.isCloud) {
     // Local only: no cloud calls, even for a cloud tile left on the board from before the switch.

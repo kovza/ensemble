@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
-import { CLOUD_TOOLS, cloudPassDone, cloudSessionsOf, forgetCloud, payloadOf, readCloud, rowsOfEvents, statusOfBucket } from './cloud'
+import { CLOUD_TOOLS, cloudPassDone, cloudSessionsOf, forgetCloud, payloadOf, readCloud, readCloudConversation, rowsOfEvents, statusOfBucket } from './cloud'
 import { parseDigest } from './transcript'
 
 const wrap = (json: unknown) => `<other-session nonce="n" untrusted="true">\nheader text:\n    ${JSON.stringify(json)}\n</other-session nonce="n">More rows exist.`
@@ -128,6 +128,9 @@ test('a remote call that never answers gives up, and the remote is left alone fo
   const asked = calls
   readCloud(hung, 20_060_000) // a minute on: still paused
   await cloudPassDone()
+  expect(calls).toBe(asked)
+  // Opening a cloud conversation while paused asks nothing either.
+  await readCloudConversation(hung, 'session_x').catch(() => [])
   expect(calls).toBe(asked)
   readCloud(hung, 20_300_001) // five minutes on: asked again
   await cloudPassDone()

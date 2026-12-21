@@ -5,10 +5,10 @@
 Install from a Claude Code terminal session:
 
 ```
-/plugin install ensemble --marketplace kovza/ensemble
+/plugin install ensemble-board --marketplace kovza/ensemble
 ```
 
-Or from a shell: `claude plugin install ensemble --marketplace kovza/ensemble`. In the desktop app: + next to the prompt box, then Plugins, then Add marketplace with `kovza/ensemble`, then Add plugin. Then start a new session.
+Or from a shell: `claude plugin install ensemble-board --marketplace kovza/ensemble`. In the desktop app: + next to the prompt box, then Plugins, then Add marketplace with `kovza/ensemble`, then Add plugin. Then start a new session.
 
 Key facts:
 

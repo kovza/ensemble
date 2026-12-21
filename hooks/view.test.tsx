@@ -38,7 +38,7 @@ const DIGESTS = [
 ]
 
 const PANE = {
-  plugin: 'ensemble',
+  plugin: 'ensemble-board',
   component: 'Pane',
   requestId: 'ensemble',
   props: {
@@ -276,7 +276,7 @@ test('on a narrow pane the conversation takes the place of the board, with a way
 })
 
 const BAND = {
-  plugin: 'ensemble',
+  plugin: 'ensemble-board',
   component: 'AbovePrompt',
   props: {
     hasSurvey: false,

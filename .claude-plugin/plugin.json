@@ -1,7 +1,7 @@
 {
-  "name": "ensemble",
+  "name": "ensemble-board",
   "displayName": "Ensemble",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "One live, read-only board for all your Claude Code sessions: which ones need you, what each is doing, and Claude's latest reply. Opens from a row above the prompt.",
   "icon": "./.claude-plugin/icon.png",
   "author": {
