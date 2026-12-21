@@ -16,11 +16,11 @@ const BOARD_PANE = 'ensemble'
 let speed: Speed = SPEEDS.Normal
 /** Redraw at least this often, so "Updated just now" and ages stay true. */
 const STALE_MS = 15_000
-const STORE_KEY = 'board'
+const BOARD_ENTRY = 'board'
 /** When the person last opened the board: a time, nothing else. */
-const SEEN_KEY = 'seen'
+const SEEN_ENTRY = 'seen'
 
-const feed = atom({ plugin: 'ensemble-board', key: 'feed' } as const, { digests: [], live: [], readAt: 0 }, { shape: 'feed-1' })
+const feed = atom({ plugin: 'ensemble-board', key: 'feed' } as const, { digests: [], live: [], readAt: 0 }, { shape: 'feed-2' }) // feed-2: a digest's isFromProgram (was isScripted)
 const board = atom({ plugin: 'ensemble-board', key: 'board' } as const, rules.EMPTY_BOARD, { shape: 'board-1' })
 const openId = atom({ plugin: 'ensemble-board', key: 'openId' } as const, '')
 const expanded = atom({ plugin: 'ensemble-board', key: 'expanded' } as const, [] as string[])
@@ -44,7 +44,11 @@ export function engineOf($: EngineInterface): Engine {
   return {
     fs: {
       list: (...args) => $.fs.list(...args),
-      read: ((path: string, options?: FsReadOptions) => (options ? $.fs.read(path, options) : $.fs.read(path))) as Engine['fs']['read'],
+      // Both forms of the file read: text, or a window of it (`as: 'bytes'` included).
+      readFile: ((path: string, options?: FsReadOptions) =>
+        options
+          ? $.fs.read(path, options)
+          : $.fs.read(path)) as Engine['fs']['readFile'],
       stat: (...args) => $.fs.stat(...args),
     },
     session: {
@@ -67,7 +71,7 @@ export function engineOf($: EngineInterface): Engine {
 
 /** Take the board from the store when another session changed it. */
 async function syncBoard($: EngineInterface) {
-  const held = await $.store.get(STORE_KEY, { isVersioned: true })
+  const held = await $.store.get(BOARD_ENTRY, { isVersioned: true })
   if (held.version <= storeVersion) return // ours, or older than a write this session just made
   storeVersion = held.version
   await update($, board, () => rules.asBoard(held.value))
@@ -104,9 +108,9 @@ async function tick($: EngineInterface) {
 async function change($: EngineInterface, fn: (s: BoardState, now: number) => BoardState) {
   const now = await $.clock.now()
   for (let tries = 0; tries < 5; tries++) {
-    const held = await $.store.get(STORE_KEY, { isVersioned: true })
+    const held = await $.store.get(BOARD_ENTRY, { isVersioned: true })
     const next = fn(rules.asBoard(held.value), now)
-    const { isSet, version } = await $.store.set(STORE_KEY, next, { ifVersion: held.version })
+    const { isSet, version } = await $.store.set(BOARD_ENTRY, next, { ifVersion: held.version })
     if (isSet) {
       storeVersion = version
       await update($, board, () => next)
@@ -124,9 +128,9 @@ async function change($: EngineInterface, fn: (s: BoardState, now: number) => Bo
 async function openBoard($: EngineInterface) {
   await update($, openId, () => '')
   // What changed since the last time the board was opened gets a dot.
-  const [held, now] = await Promise.all([$.store.get(SEEN_KEY).catch(() => undefined), $.clock.now()])
+  const [held, now] = await Promise.all([$.store.get(SEEN_ENTRY).catch(() => undefined), $.clock.now()])
   const before = typeof (held as { at?: unknown } | undefined)?.at === 'number' ? (held as { at: number }).at : 0
-  await Promise.all([update($, seenAt, () => before), $.store.set(SEEN_KEY, { at: now }).catch(() => undefined)])
+  await Promise.all([update($, seenAt, () => before), $.store.set(SEEN_ENTRY, { at: now }).catch(() => undefined)])
   return $.ui.open({ id: BOARD_PANE, title: 'Ensemble', placement: 'full', closeOnEscape: true })
 }
 

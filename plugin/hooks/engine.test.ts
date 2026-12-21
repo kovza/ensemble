@@ -21,3 +21,13 @@ test('the reading files can call only the two read-only cloud tools', async () =
   for (const tool of CLOUD_TOOLS) await io.tool.call({ tool, mine: true } as unknown as Parameters<typeof io.tool.call>[0])
   expect(called).toEqual([...CLOUD_TOOLS])
 })
+
+test('readFile hands the path, and the window when there is one, straight to the file API', async () => {
+  const asked: unknown[][] = []
+  const $ = { fs: { read: async (...args: unknown[]) => { asked.push(args); return 'text' } } } as unknown as EngineInterface
+  const io = engineOf($)
+  expect(await io.fs.readFile('/a/b.json')).toBe('text')
+  await io.fs.readFile('/a/c.jsonl', { offset: 4, length: 8 })
+  await io.fs.readFile('/a/c.jsonl', { offset: 0, length: 2, as: 'bytes' })
+  expect(asked).toEqual([['/a/b.json'], ['/a/c.jsonl', { offset: 4, length: 8 }], ['/a/c.jsonl', { offset: 0, length: 2, as: 'bytes' }]])
+})

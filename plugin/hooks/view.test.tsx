@@ -56,7 +56,7 @@ test('the board draws tiles, statuses, options and chips on desktop and terminal
   mock.store(on)
   on('state.get', ($, e, next) =>
     e.key === 'feed'
-      ? { value: { value: { shape: 'feed-1', value: { digests: DIGESTS, live: [], readAt: NOW } }, version: 1 } }
+      ? { value: { value: { shape: 'feed-2', value: { digests: DIGESTS, live: [], readAt: NOW } }, version: 1 } }
       : next(e),
   )
   for (const surface of ['desktop', 'terminal'] as const) {
@@ -78,7 +78,7 @@ test('Clear board removes unpinned tiles, and Undo brings them back', async ($, 
   mock.store(on)
   on('state.get', ($, e, next) =>
     e.key === 'feed'
-      ? { value: { value: { shape: 'feed-1', value: { digests: DIGESTS, live: [], readAt: NOW } }, version: 1 } }
+      ? { value: { value: { shape: 'feed-2', value: { digests: DIGESTS, live: [], readAt: NOW } }, version: 1 } }
       : next(e),
   )
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -95,7 +95,7 @@ test('Clear board is grayed out when only pinned tiles are left', async ($, on) 
   mock.store(on)
   on('state.get', ($, e, next) =>
     e.key === 'feed'
-      ? { value: { value: { shape: 'feed-1', value: { digests: [DIGESTS[0]], live: [], readAt: NOW } }, version: 1 } }
+      ? { value: { value: { shape: 'feed-2', value: { digests: [DIGESTS[0]], live: [], readAt: NOW } }, version: 1 } }
       : next(e),
   )
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -111,7 +111,7 @@ function seedFeed(on: Parameters<TestBody>[1], digests: Digest[] = DIGESTS, stor
   mock.store(on, store)
   on('state.get', ($, e, next) =>
     e.key === 'feed'
-      ? { value: { value: { shape: 'feed-1', value: { digests, live: [], readAt: NOW } }, version: 1 } }
+      ? { value: { value: { shape: 'feed-2', value: { digests, live: [], readAt: NOW } }, version: 1 } }
       : next(e),
   )
 }

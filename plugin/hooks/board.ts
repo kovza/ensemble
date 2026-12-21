@@ -56,7 +56,7 @@ export function toTile(d: Digest, live: Live | undefined, state: BoardState, now
     repliedAt: d.lastReplyMs ?? 0,
     wroteAt: d.lastActivityMs,
     question: d.question,
-    ...(d.isScripted ? { isScripted: true } : {}),
+    ...(d.isFromProgram ? { isFromProgram: true } : {}),
   }
 }
 
@@ -98,7 +98,7 @@ function isEligible(t: Tile, state: BoardState): boolean {
   if (t.isPinned || state.added?.includes(t.id)) return true
   if (isClosed(t, state)) return false
   // A one-off run a program started (`claude -p`) is not the person's work: Put back brings it back.
-  if (t.isScripted) return false
+  if (t.isFromProgram) return false
   const hiddenAt = state.hidden[t.id]
   if (hiddenAt !== undefined) return t.status === 'needs-you' && t.changedAt > hiddenAt
   return t.changedAt > state.floor || (t.status === 'needs-you' && state.floor === 0)

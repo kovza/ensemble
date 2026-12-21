@@ -164,7 +164,7 @@ let listedAt = 0
 let checkedAt = -Infinity
 let isAvailable = false
 let listed: CloudSession[] = []
-let pass: Promise<void> | undefined
+let running: Promise<void> | undefined
 const digests = new Map<string, { updatedAt: number; loadedAt: number; digest: Digest }>()
 /** When a session's events last failed to load: it waits a minute, however often it changes. */
 const failedAt = new Map<string, number>()
@@ -201,15 +201,15 @@ export function readCloud(io: Engine, now: number, everyMs = LIST_EVERY_MS): Dig
   lastNow = now
   // "Local only": no cloud calls at all, and nothing from an earlier pass is shown.
   if (everyMs <= 0) return []
-  if (!pass && now - listedAt >= Math.max(LIST_EVERY_MS, everyMs) && now >= pausedUntil) {
+  if (!running && now - listedAt >= Math.max(LIST_EVERY_MS, everyMs) && now >= pausedUntil) {
     listedAt = now
-    pass = cloudPass(io, now).catch(() => undefined).finally(() => { pass = undefined })
+    running = cloudPass(io, now).catch(() => undefined).finally(() => { running = undefined })
   }
   return isAvailable ? cachedDigests() : []
 }
 
 /** The pass under way, if any (for tests). */
-export const cloudPassDone = () => pass ?? Promise.resolve()
+export const cloudPassDone = () => running ?? Promise.resolve()
 
 /** Forget everything read so far, as a reload does (for tests). */
 export function forgetCloud() {
@@ -217,7 +217,7 @@ export function forgetCloud() {
   checkedAt = -Infinity
   isAvailable = false
   listed = []
-  pass = undefined
+  running = undefined
   pausedUntil = 0
   digests.clear()
   failedAt.clear()

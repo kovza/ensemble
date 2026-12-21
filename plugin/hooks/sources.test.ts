@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import type { EngineInterface } from 'claude-code'
+import type { Engine } from './engine'
 import type { Digest } from '../types'
 import { cleanDigest, cleanMessages, maskCacheChars, readFeed, rootOf, startTail, takeBytes, type Tail } from './sources'
 
@@ -62,7 +62,7 @@ test('a cut that lands exactly on a row start keeps that row', async () => {
 
 test('only the masked name of a session folder is kept, never its path', async () => {
   // A stand-in for the mod's $: only Claude Code's own masking, here a pass-through.
-  const fake = { session: { redact: async (text: string) => text } } as unknown as EngineInterface
+  const fake = { session: { redact: async (text: string) => text } } as unknown as Engine
   const d: Digest = {
     id: 's1', title: 'T', titleFrom: 'prompt', cwd: '/home/someone/work/demo-app', lastReply: '', lastActivityMs: 0,
     pending: 'none', endedWith: 'reply', hasBackgroundWork: false, isAwaitingPeer: false,
@@ -73,7 +73,7 @@ test('only the masked name of a session folder is kept, never its path', async (
 })
 
 test('a thread id the masker would change is dropped, an ordinary one kept', async () => {
-  const fake = { session: { redact: async (text: string) => text } } as unknown as EngineInterface
+  const fake = { session: { redact: async (text: string) => text } } as unknown as Engine
   const d: Digest = {
     id: 's1', title: 'T', titleFrom: 'prompt', lastReply: '', lastActivityMs: 0,
     pending: 'none', endedWith: 'reply', hasBackgroundWork: false, isAwaitingPeer: false,
@@ -86,7 +86,7 @@ test('a thread id the masker would change is dropped, an ordinary one kept', asy
 
 test('the same text masked twice at once is counted once in the cache', async () => {
   // Claude Code's masking answers a little later, so both calls miss the cache before either stores.
-  const fake = { session: { redact: async (text: string) => { await null; return text } } } as unknown as EngineInterface
+  const fake = { session: { redact: async (text: string) => { await null; return text } } } as unknown as Engine
   const text = 'a line said twice at once, ' + 'q'.repeat(50)
   const before = maskCacheChars()
   await cleanMessages(fake, [{ role: 'user', text }, { role: 'user', text }])
@@ -129,14 +129,14 @@ test('sessions load with no configRoot, as in a desktop session with no folder',
     tool: { list: async () => [] },
     fs: {
       list: async (dir: string) => { touched.push(dir); return dirs[dir] ?? [] },
-      read: async (path: string, o?: { offset?: number; length?: number }) => {
+      readFile: async (path: string, o?: { offset?: number; length?: number }) => {
         touched.push(path)
         const text = files[path] ?? ''
         const at = o?.offset ?? 0
         return text.slice(at, o?.length === undefined ? undefined : at + o.length)
       },
     },
-  } as unknown as EngineInterface
+  } as unknown as Engine
   const { digests } = await readFeed(fake, [])
   expect(digests.map(d => d.id)).toEqual(['s1'])
   expect(digests[0]?.lastReply).toBe('The build is fixed.')
@@ -164,12 +164,12 @@ test('a long woken session takes its thread from its first wake when the end nam
       list: async (d: string) =>
         d === `${root}/projects` ? [{ name: '-home-someone-work-demo', kind: 'dir', size: 0, mtimeMs: 1 }]
           : d === dir ? [{ name: 'w1.jsonl', kind: 'file', size: text.length, mtimeMs: 2 }] : [],
-      read: async (_p: string, o?: { offset?: number; length?: number }) => {
+      readFile: async (_p: string, o?: { offset?: number; length?: number }) => {
         const from = o?.offset ?? 0
         return text.slice(from, o?.length === undefined ? undefined : from + o.length)
       },
     },
-  } as unknown as EngineInterface
+  } as unknown as Engine
   const { digests } = await readFeed(fake, [])
   expect(digests[0]?.title).toBe('Thread work')
   expect(digests[0]?.threadKey).toBe('thread-1')
@@ -198,20 +198,20 @@ test('a long run is a program\'s only when its very first prompt was: the start 
         list: async (d: string) =>
           d === `${root}/projects` ? [{ name: '-home-someone-work-demo', kind: 'dir', size: 0, mtimeMs: 1 }]
             : d === dir ? [{ name: `${name}.jsonl`, kind: 'file', size: text.length, mtimeMs: 2 }] : [],
-        read: async (_p: string, o?: { offset?: number; length?: number }) => {
+        readFile: async (_p: string, o?: { offset?: number; length?: number }) => {
           const from = o?.offset ?? 0
           return text.slice(from, o?.length === undefined ? undefined : from + o.length)
         },
       },
-    } as unknown as EngineInterface
+    } as unknown as Engine
     return (await readFeed(fake, [])).digests[0]
   }
   // Its end alone looks like a program's; a person started it, so it stays.
-  expect((await feedOf('r1', { origin: { kind: 'human' }, turnOrigin: 'human' }))?.isScripted).toBeUndefined()
-  expect((await feedOf('r2', program))?.isScripted).toBe(true)
+  expect((await feedOf('r1', { origin: { kind: 'human' }, turnOrigin: 'human' }))?.isFromProgram).toBeUndefined()
+  expect((await feedOf('r2', program))?.isFromProgram).toBe(true)
 })
 
-test('the first session of a thread, spawned and named only by a later wake deep inside, joins its thread', async () => {
+test('the first session of a thread, started by another session and named only by a later wake deep inside, joins its thread', async () => {
   const root = '/home/someone/.claude'
   const dir = `${root}/projects/-home-someone-work-demo`
   const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString()
@@ -240,19 +240,19 @@ test('the first session of a thread, spawned and named only by a later wake deep
       list: async (d: string) =>
         d === `${root}/projects` ? [{ name: '-home-someone-work-demo', kind: 'dir', size: 0, mtimeMs: 1 }]
           : d === dir ? [{ name: 'first.jsonl', kind: 'file', size: text.length, mtimeMs: 2 }] : [],
-      read: async (_p: string, o?: { offset?: number; length?: number }) => {
+      readFile: async (_p: string, o?: { offset?: number; length?: number }) => {
         reads++
         const from = o?.offset ?? 0
         return text.slice(from, o?.length === undefined ? undefined : from + o.length)
       },
     },
-  } as unknown as EngineInterface
+  } as unknown as Engine
   const { digests } = await readFeed(fake, [])
   expect(digests[0]?.threadKey).toBe('thread-1')
   expect(reads).toBeLessThan(6)
 })
 
-test('at most four spawned sessions are searched a pass; the next pass finds the rest', async () => {
+test('at most four sessions started by another are searched a pass; the next pass finds the rest', async () => {
   const root = '/home/someone/.claude'
   const dir = `${root}/projects/-home-someone-work-many`
   const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString()
@@ -278,12 +278,12 @@ test('at most four spawned sessions are searched a pass; the next pass finds the
       list: async (d: string) =>
         d === `${root}/projects` ? [{ name: '-home-someone-work-many', kind: 'dir', size: 0, mtimeMs: 1 }]
           : d === dir ? names.map(name => ({ name, kind: 'file', size: text.length, mtimeMs: 2 })) : [],
-      read: async (_p: string, o?: { offset?: number; length?: number }) => {
+      readFile: async (_p: string, o?: { offset?: number; length?: number }) => {
         const from = o?.offset ?? 0
         return text.slice(from, o?.length === undefined ? undefined : from + o.length)
       },
     },
-  } as unknown as EngineInterface
+  } as unknown as Engine
   const first = await readFeed(fake, [])
   expect(first.digests.filter(d => d.threadKey === 'thread-many').length).toBe(4)
   const second = await readFeed(fake, [])

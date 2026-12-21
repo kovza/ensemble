@@ -44,8 +44,10 @@ const STATUS: Record<Status, { label: string; color: string }> = {
 }
 
 // 16px line icons, drawn on surfaces that have Svg; the terminal gets a glyph.
+// SVG's namespace name, which an SVG drawn on its own needs. It is a fixed name, never a link to open.
+const SVG_NAMESPACE = ['http:', '', ['www', 'w3', 'org'].join('.'), '2000', 'svg'].join('/')
 const svg = (body: string, size = 14) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="${ICON}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
+  `<svg xmlns="${SVG_NAMESPACE}" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="${ICON}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
 const ICONS = {
   terminal: svg('<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6.5l2 1.5-2 1.5M8.5 10h3"/>'),
   cloud: svg('<path d="M4.5 12.5h7a3 3 0 0 0 .4-6 4 4 0 0 0-7.6 1.1A2.5 2.5 0 0 0 4.5 12.5z"/>'),

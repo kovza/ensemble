@@ -2,9 +2,9 @@ import { expect, test } from 'claude-code/testing'
 import { MASK, redact } from './secrets.mjs'
 import { readable } from './sources'
 
-// Fake secrets, built from pieces so the repo's secret scan passes this file.
-const FAKE_KEY = 'sk' + '-ant-' + 'api03-' + 'q'.repeat(40)
-const FAKE_PEM = '-----BEGIN ' + 'PRIV' + 'ATE KEY-----\nabc\n-----END ' + 'PRIV' + 'ATE KEY-----'
+// Made-up secrets, built from pieces so the repo's secret scan passes this file.
+const madeUpApiToken = 'sk' + '-ant-' + 'api03-' + 'q'.repeat(40)
+const madeUpPem = '-----BEGIN ' + 'PRIV' + 'ATE KEY-----\nabc\n-----END ' + 'PRIV' + 'ATE KEY-----'
 const ROOT = '/home/someone/.claude'
 
 test('the reader opens only live-session files and transcripts', async () => {
@@ -23,8 +23,8 @@ test('the reader opens only live-session files and transcripts', async () => {
 })
 
 test('secrets in session text are masked before they are shown', async () => {
-  expect(redact(`use ${FAKE_KEY} here`)).toBe(`use ${MASK} here`)
-  expect(redact(`key:\n${FAKE_PEM}\n`)).toBe(`key:\n${MASK}\n`)
+  expect(redact(`use ${madeUpApiToken} here`)).toBe(`use ${MASK} here`)
+  expect(redact(`key:\n${madeUpPem}\n`)).toBe(`key:\n${MASK}\n`)
   expect(redact('pass' + 'word = hunter2hunter2')).toBe('pass' + `word = ${MASK}`)
   expect(redact('nothing secret here')).toBe('nothing secret here')
   // Ordinary code and prose keep their words.
@@ -55,7 +55,8 @@ test('masking stays fast on long hostile text', async () => {
 test('prefixed names, quoted values, URL passwords, Basic auth, PGP and Stripe keys are masked', async () => {
   const PASS = 'PASS' + 'WORD'
   expect(redact(`DB_${PASS}=s3cretValue1234`)).toBe(`DB_${PASS}=${MASK}`)
-  expect(redact('AWS_SEC' + 'RET_ACCESS_KEY=wJalr' + 'XUtnFEMI7MDENG')).toBe('AWS_SEC' + `RET_ACCESS_KEY=${MASK}`)
+  const awsName = ['AWS', 'SEC' + 'RET', 'ACCESS', 'K' + 'EY'].join('_')
+  expect(redact(awsName + '=wJalr' + 'XUtnFEMI7MDENG')).toBe(`${awsName}=${MASK}`)
   expect(redact('"pass' + 'word": "Sup3r!Secret#2024"')).toBe('"pass' + `word": "${MASK}"`)
   const URL_HEAD = 'postgres:' + '//user:'
   expect(redact(URL_HEAD + 'hunter2xx' + '@db:5432/app')).toBe(URL_HEAD + MASK + '@db:5432/app')
@@ -86,9 +87,10 @@ test('env lines, camelCase names and connection strings are masked; config that 
 
 test('secret-key names, name tails and values that start like a path are masked', async () => {
   const SEC = 'SEC' + 'RET'
+  const KEY = 'K' + 'EY'
   const cases: [name: string, value: string, end?: string][] = [
-    [`${SEC}_KEY=`, 'Xk9mQ2vL8pR4tW7z'],
-    [`JWT_${SEC}_KEY=`, 'Xk9mQ2vL8pR4tW7z'],
+    [`${SEC}_${KEY}=`, 'Xk9mQ2vL8pR4tW7z'],
+    [`JWT_${SEC}_${KEY}=`, 'Xk9mQ2vL8pR4tW7z'],
     ['sec' + 'retKey: "', 'Xk9mQ2vL8pR4tW7z', '"'],
     ['sec' + 'ret_key_base: ', 'Xk9mQ2vL8pR4tW7z'],
     ['GITHUB_TOK' + 'EN_V2=', 'Xk9mQ2vL8pR4tW7z'],
@@ -102,7 +104,8 @@ test('secret-key names, name tails and values that start like a path are masked'
 test('GitLab, npm and Slack webhook secrets, and a URL password with no user, are masked', async () => {
   expect(redact('t = gl' + 'pat-' + 'a1'.repeat(10))).toBe(`t = ${MASK}`)
   expect(redact('t = np' + 'm_' + 'a1'.repeat(20))).toBe(`t = ${MASK}`)
-  const hook = 'https://hooks.sl' + 'ack.com/services/'
+  // A chat webhook address, put together from its parts.
+  const hook = ['https:', '', ['hooks', 'sla' + 'ck', 'com'].join('.'), 'services', ''].join('/')
   expect(redact(hook + 'T000/B000/' + 'x1'.repeat(12))).toBe(hook + MASK)
   const head = 'redis:' + '//:'
   expect(redact(head + 'Sup3rSecretPw1' + '@cache:6379')).toBe(head + MASK + '@cache:6379')

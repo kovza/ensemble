@@ -1,4 +1,4 @@
-import type { EngineInterface } from 'claude-code'
+import type { Engine } from './engine'
 import { expect, test } from 'claude-code/testing'
 import { CLOUD_TOOLS, cloudPassDone, cloudSessionsOf, forgetCloud, payloadOf, readCloud, readCloudConversation, rowsOfEvents, statusOfBucket } from './cloud'
 import { parseDigest } from './transcript'
@@ -61,7 +61,7 @@ function fakeEngine(rows: () => Row[], asked: { tool: string; session_id?: strin
         return { result: [{ type: 'text', text: events }] }
       },
     },
-  } as unknown as EngineInterface
+  } as unknown as Engine
 }
 
 const row = (id: string, at: number, status_bucket = 'working'): Row =>
@@ -119,7 +119,7 @@ test('a remote call that never answers gives up, and the remote is left alone fo
       list: async () => CLOUD_TOOLS.map(name => ({ name })),
       call: () => { calls++; return new Promise(() => undefined) },
     },
-  } as unknown as EngineInterface
+  } as unknown as Engine
   forgetCloud()
   readCloud(hung, 20_000_000)
   await cloudPassDone() // settles: the call gave up

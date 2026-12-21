@@ -52,7 +52,7 @@ export type Digest = {
    * (entrypoint `sdk-cli`, turn origin `sdk`) and no prompt in it came from a person.
    * Left off the board unless pinned.
    */
-  isScripted?: boolean
+  isFromProgram?: boolean
   /**
    * The Project thread a woken session belongs to (its wake's `<thread ts>`). Each wake of a
    * thread starts a new session with its own transcript; the board shows one tile per thread.
@@ -99,7 +99,7 @@ export type Tile = {
   wroteAt: number
   question?: Question
   /** A one-off run a program started: kept off the board unless pinned or added back. */
-  isScripted?: boolean
+  isFromProgram?: boolean
 }
 
 /** The board's own rules state; kept in $.store across sessions. */

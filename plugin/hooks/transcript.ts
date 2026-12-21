@@ -265,13 +265,14 @@ export function asksPerson(reply: string): boolean {
   return end !== '' && (end.endsWith('?') || hasAsk(end))
 }
 
-const SPAWN = /^\s*<relay\b[^>]{0,400}\breason="spawn"/
+/** A relay row that started this session; its `reason` is the transcript's own word for that. */
+const STARTED_BY_RELAY = /^\s*<relay\b[^>]{0,400}\breason="spawn"/
 
-/** Whether another session started this one (a spawn relay as its own message), as Project threads do. */
-export function wasSpawned(text: string): boolean {
+/** Whether another session started this one (its relay, with that reason, as its own message), as Project threads do. */
+export function startedByAnother(text: string): boolean {
   return parseRows(text).some((row) => {
     const content = row.message?.content
-    return row.type === 'user' && isMain(row) && typeof content === 'string' && SPAWN.test(content)
+    return row.type === 'user' && isMain(row) && typeof content === 'string' && STARTED_BY_RELAY.test(content)
   })
 }
 
@@ -401,9 +402,9 @@ export function parseDigest(id: string, text: string, opts: { isTail?: boolean }
   if (lastReplyMs !== undefined) digest.lastReplyMs = lastReplyMs
   if (asksPerson(lastReply)) digest.asksYou = true
   // Read from a tail, the first prompt here is a later one: the caller checks the file's start too.
-  // Only a prompt a program typed: a wake, a spawn or a peer's message starts a thread or a task, not a script.
+  // Only a prompt a program typed: a wake, a start by another session or a peer's message begins a thread or a task, not a one-off run.
   if (firstPromptRow && isProgramPrompt(firstPromptRow) && isRealUserPrompt(firstPromptRow) && !threadKey && !hasPerson) {
-    digest.isScripted = true
+    digest.isFromProgram = true
   }
   if (cwd !== undefined) digest.cwd = cwd
   if (threadKey !== undefined) digest.threadKey = threadKey

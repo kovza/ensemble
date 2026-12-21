@@ -9,7 +9,7 @@ import type { Engine } from './engine'
 import { baseName, TITLE_RANK } from './board'
 import { readCloud } from './cloud'
 import { isCredentialFile, redact } from './secrets.mjs'
-import { parseConversation, parseDigest, parseLive, threadIn, wasSpawned } from './transcript'
+import { parseConversation, parseDigest, parseLive, threadIn, startedByAnother } from './transcript'
 
 /** How many of the newest transcripts are digested each pass. */
 const NEWEST = 48
@@ -27,7 +27,7 @@ const same = (a: Stamp | undefined, b: Stamp) => !!a && a.mtimeMs === b.mtimeMs 
 // Kept between passes so unchanged files are not read again. A reload starts over.
 const digests = new Map<string, Stamp & { digest: Digest }>()
 const lives = new Map<string, Stamp & { live?: Live }>()
-const heads = new Map<string, { digest: Digest; isSpawned: boolean }>() // a file's start does not change
+const heads = new Map<string, { digest: Digest; isStartedByAnother: boolean }>() // a file's start does not change
 /** A session's Project thread once known (null: looked for, none): a session never changes thread. */
 const threads = new Map<string, string | null>()
 const paths = new Map<string, string>()
@@ -153,7 +153,7 @@ async function readLive(io: Engine, root: string): Promise<Live[]> {
   for (const f of entries) {
     let hit = lives.get(f.name)
     if (!same(hit, f)) {
-      const text = await io.fs.read(readable(root, join(dir, f.name))).catch(() => '')
+      const text = await io.fs.readFile(readable(root, join(dir, f.name))).catch(() => '')
       const live = parseLive(text)
       // The session's name and what it waits for are text a person or session wrote: mask them too.
       if (live?.name) live.name = await clean(io, live.name)
@@ -184,21 +184,21 @@ async function transcripts(io: Engine, root: string): Promise<File[]> {
 
 const isEmpty = (d: Digest) => d.endedWith === 'unknown' && !d.lastReply && !d.question
 
-/** A spawned session's first wake can sit past its start: its middle is searched once, in steps, this far at most. */
+/** A session another started: its first wake can sit past its start: its middle is searched once, in steps, this far at most. */
 const DEEP_STEP = 1024 * 1024
 const DEEP_MAX = 16 * 1024 * 1024
 /** How many such searches one pass may run; the rest wait for the next pass. */
 const DEEP_PER_PASS = 4
 let deepLeft = DEEP_PER_PASS
 
-/** The thread of a spawned session, from its first wake row between `from` and `to`. */
+/** The thread of a session another started, from its first wake row between `from` and `to`. */
 async function deepThread(io: Engine, f: File, from: number, to: number): Promise<string | undefined> {
   for (let at = from; at < to && at < from + DEEP_MAX; at += DEEP_STEP) {
     // Each step starts a little early, so a row cut at the edge of one is whole in the next.
     // The last runs a little into the end already read, whose first line that read cut.
     const start = Math.max(0, at - HEAD)
     const stop = Math.min(f.size, at + DEEP_STEP >= to ? to + HEAD : at + DEEP_STEP)
-    const key = threadIn(await io.fs.read(readable(rootDir, f.path), { offset: start, length: stop - start }))
+    const key = threadIn(await io.fs.readFile(readable(rootDir, f.path), { offset: start, length: stop - start }))
     if (key) return key
   }
   return undefined
@@ -213,7 +213,7 @@ async function digestOf(io: Engine, f: File): Promise<Digest> {
   let offset = 0
   for (const tail of TAILS) {
     offset = Math.max(0, f.size - tail)
-    digest = parseDigest(f.id, await io.fs.read(readable(rootDir, f.path), { offset, length: f.size - offset }), { isTail: offset > 0 })
+    digest = parseDigest(f.id, await io.fs.readFile(readable(rootDir, f.path), { offset, length: f.size - offset }), { isTail: offset > 0 })
     if (!isEmpty(digest) || offset === 0) break
   }
   if (!digest || isEmpty(digest)) {
@@ -224,26 +224,26 @@ async function digestOf(io: Engine, f: File): Promise<Digest> {
 
   let isDeferred = false // a search for its thread waits for a later pass
   // A run is a program's only when its very first prompt was, so a tail alone cannot say.
-  const needsStart = offset > 0 && digest.isScripted === true
-  let startScripted = false
+  const needsStart = offset > 0 && digest.isFromProgram === true
+  let startFromProgram = false
   if (offset > 0 && ((digest.titleFrom !== 'custom' && digest.titleFrom !== 'ai') || !digest.threadKey || needsStart)) {
     // The tail holds no set title, and a prompt there is a later one: the first prompt names the session.
     // The first wake, near the start, names the thread when no later one is in the tail.
     let held = heads.get(f.id)
     if (!held) {
-      const text = await io.fs.read(readable(rootDir, f.path), { offset: 0, length: HEAD })
-      held = { digest: parseDigest(f.id, text), isSpawned: wasSpawned(text) }
+      const text = await io.fs.readFile(readable(rootDir, f.path), { offset: 0, length: HEAD })
+      held = { digest: parseDigest(f.id, text), isStartedByAnother: startedByAnother(text) }
       heads.set(f.id, held)
     }
     const head = held.digest
-    startScripted = head.isScripted === true
+    startFromProgram = head.isFromProgram === true
     if (digest.titleFrom !== 'custom' && digest.titleFrom !== 'ai' && head.titleFrom !== 'none' &&
       TITLE_RANK[head.titleFrom] >= TITLE_RANK[digest.titleFrom]) {
       digest = { ...digest, title: head.title, titleFrom: head.titleFrom }
     }
     let threadKey = digest.threadKey ?? threads.get(f.id) ?? head.threadKey
-    // A thread's first session is started by a spawn, and is woken (and named) only later.
-    if (!threadKey && held.isSpawned && !threads.has(f.id)) {
+    // A thread's first session is started by another session, and is woken (and named) only later.
+    if (!threadKey && held.isStartedByAnother && !threads.has(f.id)) {
       if (deepLeft <= 0) isDeferred = true
       else {
         deepLeft--
@@ -253,8 +253,8 @@ async function digestOf(io: Engine, f: File): Promise<Digest> {
     if (threadKey) digest = { ...digest, threadKey }
     else if (!isDeferred) threads.set(f.id, null)
   }
-  if (needsStart && !startScripted) {
-    const { isScripted: _drop, ...rest } = digest
+  if (needsStart && !startFromProgram) {
+    const { isFromProgram: _drop, ...rest } = digest
     digest = rest
   }
   if (digest.threadKey) threads.set(f.id, digest.threadKey)
@@ -378,10 +378,10 @@ export async function readConversation(io: Engine, id: string): Promise<{ messag
   }
   let tail = o.tail
   // Catch up a few windows at most per draw; the rest comes on the next one.
-  for (let pass = 0; pass < 4 && size > tail.bytes; pass++) {
+  for (let round = 0; round < 4 && size > tail.bytes; round++) {
     const length = Math.min(size - tail.bytes, WHOLE)
-    const read = await io.fs.read(readable(rootDir, path), { offset: tail.bytes, length, as: 'bytes' })
-    const chunk = bytesOf(read.base64)
+    const got = await io.fs.readFile(readable(rootDir, path), { offset: tail.bytes, length, as: 'bytes' })
+    const chunk = bytesOf(got.base64)
     if (chunk.length === 0) break // the file changed under the read: try again next draw
     const next = takeBytes(tail, chunk, chunk.length >= WHOLE)
     if (next === tail) break

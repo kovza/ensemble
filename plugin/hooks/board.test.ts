@@ -227,7 +227,7 @@ test('Put back shows under Freeze, and Undo of the next Clear brings it back', a
 })
 
 test('a one-off run a program started stays off the board unless pinned or added back', async () => {
-  const ds = [digest('a', 2), digest('p', 1, { isScripted: true, pending: 'question' })]
+  const ds = [digest('a', 2), digest('p', 1, { isFromProgram: true, pending: 'question' })]
   const b = rules.compose(rules.EMPTY_BOARD, ds, [], NOW)
   expect(ids(b)).toEqual(['a'])
   expect(b.hidden.map(t => t.id)).toEqual(['p'])
@@ -298,7 +298,7 @@ test('Put back after a close leaves no Tile hidden · Undo behind', async () => 
 })
 
 test('the list of what is off the board puts closed tiles first, the latest closed on top', async () => {
-  const ds = [digest('old', 30), digest('c1', 20), digest('c2', 25), digest('p', 1, { isScripted: true })]
+  const ds = [digest('old', 30), digest('c1', 20), digest('c2', 25), digest('p', 1, { isFromProgram: true })]
   let state = rules.clear(rules.EMPTY_BOARD, ['old'], NOW - 10 * MIN)
   state = rules.remove(state, 'c2', NOW - MIN)
   state = rules.remove(state, 'c1', NOW)

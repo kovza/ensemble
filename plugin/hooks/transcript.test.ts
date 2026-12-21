@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { asksPerson, isRealUserPrompt, parseConversation, parseDigest, parseLive, threadIn, typedText, wasSpawned } from './transcript'
+import { asksPerson, isRealUserPrompt, parseConversation, parseDigest, parseLive, threadIn, typedText, startedByAnother } from './transcript'
 
 // Synthetic fixtures only: invented text, no real paths or content.
 let n = 0
@@ -209,13 +209,13 @@ test('a woken session names its Project thread; quotes and tool output never do'
   expect(parseDigest('s', jsonl(user('plain prompt'), asst('m1', [say('ok')]))).threadKey).toBeUndefined()
 })
 
-test('a spawned session is told by its spawn relay, and a slice cut anywhere yields its first wake thread', async () => {
-  const spawn = user('<relay from="coordinator" reason="spawn">\n<note>Build it.</note>\n</relay>')
-  expect(wasSpawned(jsonl(spawn, asst('m1', [say('ok')])))).toBe(true)
-  expect(wasSpawned(jsonl(user('Look: <relay reason="spawn">'), asst('m1', [say('ok')])))).toBe(false)
-  expect(wasSpawned(jsonl(user('go'), asst('m1', [use('t1', 'Bash')]), result('t1', '<relay reason="spawn">')))).toBe(false)
+test('a session another started is told by its starting relay, and a slice cut anywhere yields its first wake thread', async () => {
+  const started = user('<relay from="coordinator" reason="spawn">\n<note>Build it.</note>\n</relay>')
+  expect(startedByAnother(jsonl(started, asst('m1', [say('ok')])))).toBe(true)
+  expect(startedByAnother(jsonl(user('Look: <relay reason="spawn">'), asst('m1', [say('ok')])))).toBe(false)
+  expect(startedByAnother(jsonl(user('go'), asst('m1', [use('t1', 'Bash')]), result('t1', '<relay reason="spawn">')))).toBe(false)
   const wake = user('<wake reason="mention">\n<thread ts="thread-7">\n</thread>\n</wake>')
-  const text = jsonl(spawn, asst('m1', [say('<thread ts="thread-0"> quoted in a reply')]), wake, asst('m2', [say('done')]))
+  const text = jsonl(started, asst('m1', [say('<thread ts="thread-0"> quoted in a reply')]), wake, asst('m2', [say('done')]))
   expect(threadIn('\n' + text + '\n')).toBe('thread-7')
   // Cut through the wake row: it is not whole, so nothing is read from it.
   const cut = text.indexOf('thread-7')
@@ -338,20 +338,20 @@ test('the latest reply keeps its time; a reply with no time, or a bad one, has n
   expect(parseDigest('t', tool).lastReplyMs).toBe(Date.parse(at))
 })
 
-test('a one-off run a program started is marked scripted; a session a person typed in is not', async () => {
+test('a one-off run a program started is marked as from a program; a session a person typed in is not', async () => {
   const program = { entrypoint: 'sdk-cli', turnOrigin: 'sdk', promptSource: 'sdk' }
-  expect(parseDigest('p', jsonl(user('Reply with OK.', program), asst('m1', [say('OK')]))).isScripted).toBe(true)
+  expect(parseDigest('p', jsonl(user('Reply with OK.', program), asst('m1', [say('OK')]))).isFromProgram).toBe(true)
   // The same entry point driven by a person, as an app hosting Claude Code sends typed prompts.
   const person = { entrypoint: 'sdk-cli', turnOrigin: 'human', promptSource: 'sdk', origin: { kind: 'human' } }
-  expect(parseDigest('h', jsonl(user('Fix it', person), asst('m1', [say('Done')]))).isScripted).toBeUndefined()
+  expect(parseDigest('h', jsonl(user('Fix it', person), asst('m1', [say('Done')]))).isFromProgram).toBeUndefined()
   // A person came in later.
   const joined = jsonl(user('Run it', program), asst('m1', [say('Ran')]), user('Now this', person), asst('m2', [say('OK')]))
-  expect(parseDigest('j', joined).isScripted).toBeUndefined()
-  expect(parseDigest('c', jsonl(user('Fix it', { entrypoint: 'cli' }), asst('m1', [say('Done')]))).isScripted).toBeUndefined()
-  // A wake or a spawn starts a Project thread's session, never a script's, however it is marked.
+  expect(parseDigest('j', joined).isFromProgram).toBeUndefined()
+  expect(parseDigest('c', jsonl(user('Fix it', { entrypoint: 'cli' }), asst('m1', [say('Done')]))).isFromProgram).toBeUndefined()
+  // A wake or a starting relay begins a Project thread's session, never a one-off run, however it is marked.
   const wake = '<wake reason="mention">\n<thread ts="t-1">\nnote\n</thread>\n</wake>'
-  expect(parseDigest('w', jsonl(user(wake, program), asst('m1', [say('On it')]))).isScripted).toBeUndefined()
-  const spawn = '<relay from="x" reason="spawn">\nStart the work\n</relay>'
-  expect(parseDigest('s', jsonl(user(spawn, program), asst('m1', [say('Started')]))).isScripted).toBeUndefined()
-  expect(parseDigest('t', jsonl(user('Run', { ...program, textNotTyped: true }), asst('m1', [say('Ran')]))).isScripted).toBeUndefined()
+  expect(parseDigest('w', jsonl(user(wake, program), asst('m1', [say('On it')]))).isFromProgram).toBeUndefined()
+  const started = '<relay from="x" reason="spawn">\nStart the work\n</relay>'
+  expect(parseDigest('s', jsonl(user(started, program), asst('m1', [say('Started')]))).isFromProgram).toBeUndefined()
+  expect(parseDigest('t', jsonl(user('Run', { ...program, textNotTyped: true }), asst('m1', [say('Ran')]))).isFromProgram).toBeUndefined()
 })

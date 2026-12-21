@@ -76,7 +76,7 @@ test('with Refresh speed Local only, opening a cloud tile left from before makes
     pending: 'none', endedWith: 'reply', hasBackgroundWork: false, isAwaitingPeer: false, isCloud: true, cloudStatus: 'working',
   }
   on('state.get', ($, e, next) =>
-    e.key === 'feed' ? { value: { value: { shape: 'feed-1', value: { digests: [cloud], live: [], readAt: 1_700_000_000_000 } }, version: 1 } }
+    e.key === 'feed' ? { value: { value: { shape: 'feed-2', value: { digests: [cloud], live: [], readAt: 1_700_000_000_000 } }, version: 1 } }
     : e.key === 'openId' ? { value: { value: 'session_demo', version: 1 } }
     : next(e),
   )

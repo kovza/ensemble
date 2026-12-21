@@ -7,7 +7,11 @@ import type { EngineInterface } from 'claude-code'
  * `engineOf` in register.tsx makes them from `$` and refuses any other tool.
  */
 export type Engine = {
-  fs: Pick<EngineInterface['fs'], 'list' | 'read' | 'stat'>
+  fs: {
+    list: EngineInterface['fs']['list']
+    readFile: EngineInterface['fs']['read']
+    stat: EngineInterface['fs']['stat']
+  }
   session: Pick<EngineInterface['session'], 'info' | 'redact'>
   clock: Pick<EngineInterface['clock'], 'now' | 'sleep'>
   tool: Pick<EngineInterface['tool'], 'call' | 'list'>
