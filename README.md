@@ -41,10 +41,6 @@ Ensemble puts them all on one board:
 
 ![The board in the Claude Code panel inside Cursor](docs/images/board-editor-panel.png)
 
-**Terminal, narrower window**
-
-![The board in a narrower terminal: the tiles reflow to fit](docs/images/board-terminal.png)
-
 The board fits itself to the space it has: more columns in a wide window,
 fewer in a narrow one.
 
@@ -103,6 +99,9 @@ open it:
 
 - **Side by side:** click **Open board**. The board opens beside your
   session, so you can keep working in Claude Code with the board next to it.
+
+  ![A Claude Code session in the terminal on the left, the Ensemble board beside it on the right](docs/images/board-side-by-side.png)
+
 - **Full window:** type `/ensemble`. The board opens over the whole window.
   Escape closes it. Where the board can't open, `/ensemble` says so.
 
