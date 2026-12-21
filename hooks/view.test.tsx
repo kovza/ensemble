@@ -464,3 +464,51 @@ test('the footer names the repo on every surface', async ($, on) => {
     await ui.unmount()
   }
 })
+
+test('on the editor panel the tiles grow to fill each row; elsewhere they keep their worked-out width', async ($, on) => {
+  seedFeed(on)
+  const props = { ...PANE.props, bodyColumns: 140, placement: 'full' } as const
+  const isTile = (b: { props: Record<string, unknown> }) => b.props.padding === 1 && b.props.gap === 1 && b.props.flexDirection === 'column' && b.props.width !== undefined
+  const ui = await $.ui.mount({ ...PANE, props, surface: 'vscode' })
+  const tiles = (await ui.findAll({ type: 'Box' })).filter(isTile)
+  expect(tiles.length).toBe(2)
+  for (const t of tiles) {
+    expect(t.props.width).toBe(34)
+    expect(t.props.flexGrow).toBe(1)
+    expect(t.props.minWidth).toBe(0)
+  }
+  // Empty slots after the last tile keep a short last row as wide as the others.
+  expect((await ui.findAll({ type: 'Box' })).filter(b => b.props.height === 0 && b.props.flexGrow === 1).length).toBe(16)
+  // Each tile keeps its own row below it, so the grid sets no rowGap (the slots that wrap take no room).
+  const grids = (await ui.findAll({ type: 'Box' })).filter(b => b.props.flexWrap === 'wrap' && b.props.columnGap === 2)
+  expect(grids.length).toBe(1)
+  expect(grids[0]?.props.rowGap).toBeUndefined()
+  // With a conversation open, the board takes what the conversation leaves.
+  await ui.press({ key: 'open:login' })
+  expect((await ui.findAll({ type: 'Box' })).some(b => b.props.width === 0 && b.props.flexGrow === 1)).toBe(true)
+  expect(await ui.find({ type: 'Text', text: /^Reply$/ })).toBeDefined()
+  await ui.press({ key: 'close' })
+  await ui.unmount()
+  // On a narrow panel the conversation takes the board's place at the panel's own width.
+  const narrow = await $.ui.mount({ ...PANE, props: { ...props, bodyColumns: 90 }, surface: 'vscode' })
+  await narrow.press({ key: 'open:login' })
+  expect(await narrow.find({ type: 'Text', text: /on your board/ })).toBeUndefined()
+  const column = (await narrow.findAll({ type: 'Box' })).find(b => b.props.flexDirection === 'column' && b.props.gap === 1)
+  expect(column?.props.width).toBeUndefined()
+  await narrow.press({ key: 'close' })
+  await narrow.unmount()
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const other = await $.ui.mount({ ...PANE, props, surface })
+    const boxes = await other.findAll({ type: 'Box' })
+    const fixed = boxes.filter(isTile)
+    expect(fixed.length).toBe(2)
+    // 140 columns: three tiles of 45 with two gaps of 2 between them.
+    for (const t of fixed) {
+      expect(t.props.width).toBe(45)
+      expect(t.props.flexGrow).toBeUndefined()
+    }
+    expect(boxes.some(b => b.props.height === 0)).toBe(false)
+    await other.unmount()
+  }
+})

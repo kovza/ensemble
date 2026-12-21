@@ -224,6 +224,7 @@ const TITLE_LINES = 2
 
 function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number, seenAt: number, act: BoardActions) {
   const { Box, Text, Button } = E
+  const fluid = isFluid()
   const s = STATUS[t.status]
   // Changed since the board was last opened.
   const isNew = seenAt > 0 && t.changedAt > seenAt
@@ -233,7 +234,11 @@ function drawTile(E: E, t: Tile, width: number, isExpanded: boolean, now: number
     <Box
       key={`tile:${t.id}`}
       flexDirection="column"
-      width={width}
+      width={fluid ? MIN_TILE : width}
+      flexGrow={fluid ? 1 : undefined}
+      flexShrink={fluid ? 1 : undefined}
+      minWidth={fluid ? 0 : undefined}
+      marginBottom={fluid ? 1 : undefined}
       gap={1}
       padding={1}
       backgroundColor={FILL}
@@ -295,6 +300,15 @@ export type BoardView = {
 
 const GAP = 2
 const MIN_TILE = 34
+/** Empty slots after the last tile on the editor panel, so a short last row keeps the others' width. */
+const SLOTS = 16
+
+/**
+ * The editor panel reports its width in cells of its code font, but draws a Box's width in the
+ * width of its text's "0", so a grid worked out in cells stops short of the panel's right edge.
+ * There each tile starts at MIN_TILE and grows to share its row, so the panel decides how many fit.
+ */
+const isFluid = () => SURFACE === 'vscode'
 /** Most items the "Removed from your board" list shows at once. */
 const HIDDEN_ROWS = 20
 
@@ -326,11 +340,20 @@ function drawBoard(E: E, v: BoardView, act: BoardActions) {
   const others = tiles.filter(t => !t.isPinned)
   const cols = Math.max(1, Math.floor((v.columns + GAP) / (MIN_TILE + GAP)))
   const width = Math.floor((v.columns - GAP * (cols - 1)) / cols)
-  const grid = (list: Tile[], key: string) => (
-    <Box key={key} flexDirection="row" flexWrap="wrap" columnGap={GAP} rowGap={1}>
-      {list.map(t => drawTile(E, t, width, v.expanded.includes(t.id), v.now, v.seenAt, act))}
-    </Box>
-  )
+  const grid = (list: Tile[], key: string) =>
+    isFluid() ? (
+      // Each tile keeps a row below it, as rowGap would, so the slots that wrap past the last row take no room.
+      <Box key={key} flexDirection="row" flexWrap="wrap" columnGap={GAP}>
+        {list.map(t => drawTile(E, t, width, v.expanded.includes(t.id), v.now, v.seenAt, act))}
+        {Array.from({ length: SLOTS }, (_, i) => (
+          <Box key={`${key}:slot${i}`} width={MIN_TILE} height={0} paddingX={1} flexGrow={1} flexShrink={1} minWidth={0} />
+        ))}
+      </Box>
+    ) : (
+      <Box key={key} flexDirection="row" flexWrap="wrap" columnGap={GAP} rowGap={1}>
+        {list.map(t => drawTile(E, t, width, v.expanded.includes(t.id), v.now, v.seenAt, act))}
+      </Box>
+    )
   const frozen = v.state.frozen !== undefined
   const undo = v.state.undo && v.now - v.state.undo.at < 60_000 ? v.state.undo : undefined
 
@@ -390,7 +413,8 @@ function drawConversation(E: E, chat: Chat, columns: number, isBeside: boolean, 
     ? { key: 'close', icon: 'close', word: 'Close', onPress: act.close }
     : { key: 'close', icon: 'back', word: 'Board', onPress: act.close }
   return (
-    <Box flexDirection="column" gap={1} width={columns}>
+    // On the editor panel a conversation in the board's place takes the panel's own width (see isFluid).
+    <Box flexDirection="column" gap={1} width={isFluid() && !isBeside ? undefined : columns} flexShrink={isFluid() && isBeside ? 0 : undefined}>
       <Box flexDirection="row" alignItems="center" gap={1}>
         {isBeside ? null : chip(E, leave)}
         <Box flexGrow={1}>
@@ -440,7 +464,12 @@ export function drawScreen(E: E, surface: RenderSurface, v: BoardView, act: Boar
   const left = v.columns - side - GAP
   return (
     <Box flexDirection="row" columnGap={GAP} alignItems="flex-start">
-      <Box width={left}>{drawBoard(E, { ...v, columns: left }, act)}</Box>
+      {isFluid() ? (
+        // The board takes what the conversation leaves, up to the panel's right edge.
+        <Box width={0} flexGrow={1} flexShrink={1} minWidth={0}>{drawBoard(E, { ...v, columns: left }, act)}</Box>
+      ) : (
+        <Box width={left}>{drawBoard(E, { ...v, columns: left }, act)}</Box>
+      )}
       {drawConversation(E, chat, side, true, act)}
     </Box>
   )
