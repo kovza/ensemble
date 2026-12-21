@@ -106,6 +106,23 @@ Press it, or type `/ensemble`:
 - **Claude Code panel in VS Code or Cursor:** the board opens in the panel.
 - **Desktop app:** the board opens in its own plugin tab.
 
+## Settings
+
+**Refresh speed** sets how often the board checks your sessions. Installing
+from a Claude Code terminal session asks for it; left unset, it is Normal.
+Change it any time in `/config` under **Refresh speed**, or with
+`/plugin configure ensemble@ensemble`.
+
+| Choice | Sessions on your computer | Cloud sessions |
+| --- | --- | --- |
+| **Normal** (default) | every 3 s | every 15 s |
+| **Fast** | every 2 s | every 15 s |
+| **Relaxed** | every 10 s | every minute |
+| **Local only** | every 3 s | never: no cloud calls at all |
+
+Every open Claude Code session runs its own copy of the board, so with many
+sessions open, Relaxed or Local only keeps the checking lighter.
+
 ## Using the board
 
 ### Tiles
@@ -176,7 +193,7 @@ folder (or wherever `CLAUDE_CONFIG_DIR` points):
   conversation it reads up to the last 4 MB of that one file, then only what
   is added to it.
 
-About every 3 seconds it lists those two folders and re-reads only the files
+About every 3 seconds (see Refresh speed) it lists those two folders and re-reads only the files
 that changed. One guard in the code refuses every other path.
 
 **What it never reads.** No credential file: not
@@ -185,8 +202,9 @@ files, or anything else that holds a token or password.
 
 **Cloud sessions** (claude.ai/code) come only through Claude's own `claude-code-remote` tools,
 where your session has them: `list_sessions` and `list_events`, both
-read-only, at most every 15 seconds. Where those tools aren't connected, the
-board shows the sessions on your computer only.
+read-only, at most every 15 seconds (every minute on Relaxed, never on Local
+only). Where those tools aren't connected, the board shows the sessions on
+your computer only.
 
 **Secrets are masked.** Text from a session (titles, replies, questions,
 conversations) is masked for keys, tokens and passwords before it is kept or
@@ -230,7 +248,8 @@ The code is small enough to check yourself:
   the session, and a session that stopped without a word shows as Failed
   after ten minutes.
 - **Cloud sessions** need Claude's remote tools connected in the session you
-  open the board from, and refresh about every 15 seconds. A conversation
+  open the board from, and refresh about every 15 seconds (every minute on
+  Relaxed). On Local only no cloud sessions show, pinned ones included. A conversation
   opened from the cloud shows its most recent part.
 - **Long conversations** show their latest 400 messages.
 - **Only secrets are masked.** Folder names, titles and replies show as they

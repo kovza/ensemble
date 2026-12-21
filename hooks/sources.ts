@@ -271,7 +271,7 @@ async function digestOf($: $, f: File): Promise<Digest> {
  * One pass: the live state, and digests of the newest transcripts plus any
  * `wanted` ids (pinned ones) and running sessions that are older.
  */
-export async function readFeed($: $, wanted: string[]): Promise<{ digests: Digest[]; live: Live[] }> {
+export async function readFeed($: $, wanted: string[], cloudMs?: number): Promise<{ digests: Digest[]; live: Live[] }> {
   const root = await configRoot($)
   rootDir = root
   deepLeft = DEEP_PER_PASS
@@ -280,7 +280,7 @@ export async function readFeed($: $, wanted: string[]): Promise<{ digests: Diges
     readLive($, root),
     transcripts($, root),
     // Never waits on the remote tools: the last cloud pass's digests, read in the background.
-    Promise.all(readCloud($, now).map(d => cleanDigest($, d))).catch(() => [] as Digest[]),
+    Promise.all(readCloud($, now, cloudMs).map(d => cleanDigest($, d))).catch(() => [] as Digest[]),
   ])
   paths.clear()
   for (const f of files) paths.set(f.id, f.path)

@@ -157,3 +157,32 @@ test('a result that carries the payload twice is still read', async () => {
   await cloudPassDone()
   expect(readCloud(fake, 40_000_001).map(d => d.id)).toEqual(['session_twice'])
 })
+
+test('readCloud follows the Refresh speed: a longer wait between lists, or no cloud calls at all', async () => {
+  const asked: { tool: string; session_id?: string }[] = []
+  const fake = fakeEngine(() => [row('session_ok', 1)], asked)
+  const lists = () => asked.filter(a => a.tool === CLOUD_TOOLS[0]).length
+  forgetCloud()
+
+  // Relaxed: once a minute.
+  readCloud(fake, 50_000_000, 60_000)
+  await cloudPassDone()
+  expect(lists()).toBe(1)
+  readCloud(fake, 50_030_000, 60_000) // 30 s on: not yet
+  await cloudPassDone()
+  expect(lists()).toBe(1)
+  readCloud(fake, 50_060_000, 60_000) // a minute on: asked again
+  await cloudPassDone()
+  expect(lists()).toBe(2)
+
+  // A wait under 15 s is held to 15 s.
+  readCloud(fake, 50_065_000, 1_000)
+  await cloudPassDone()
+  expect(lists()).toBe(2)
+
+  // Local only: no call, and nothing from earlier passes is shown.
+  const before = asked.length
+  expect(readCloud(fake, 60_000_000, 0)).toEqual([])
+  await cloudPassDone()
+  expect(asked.length).toBe(before)
+})

@@ -7,12 +7,14 @@ import type { BoardState, ChatMessage, Digest } from '../types'
 import * as rules from './board'
 import { readCloudConversation } from './cloud'
 import { cleanMessages, readConversation, readFeed } from './sources'
+import { speedOf, SPEEDS, type Speed } from './speed'
 import { drawBand, drawScreen, type BandView, type BoardActions, type Chat } from './view'
 
 type $ = EngineInterface
 
 const BOARD_PANE = 'ensemble'
-const EVERY_MS = 3000
+/** How often sessions are checked: the Refresh speed setting, read when the module loads (a change reloads it). */
+let speed: Speed = SPEEDS.Normal
 /** Redraw at least this often, so "Updated just now" and ages stay true. */
 const STALE_MS = 15_000
 const STORE_KEY = 'board'
@@ -49,7 +51,7 @@ async function tick($: $) {
     const state = await read($, board)
     // The opened conversation stays in the feed even past the newest sessions.
     const opened = await read($, openId)
-    const { digests, live } = await readFeed($, opened ? [...state.pins, opened] : state.pins)
+    const { digests, live } = await readFeed($, opened ? [...state.pins, opened] : state.pins, speed.cloudMs)
     const now = await $.clock.now()
     const sig = JSON.stringify([digests, live])
     const { readAt } = await read($, feed)
@@ -197,12 +199,13 @@ function cloudConversation($: $, id: string, at: number, now: number): CloudChat
   return mine
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  speed = speedOf(options)
   on('session.start', async ($, e, next) => {
     await syncBoard($).catch(() => undefined)
     await $.command.register({ name: 'ensemble', description: 'Open the Ensemble board of your sessions' })
     void tick($)
-    $.clock.every(EVERY_MS, () => void tick($))
+    $.clock.every(speed.localMs, () => void tick($))
     return next(e)
   })
 
@@ -254,6 +257,8 @@ function bandOf(tiles: { status: string }[], readAt: number): BandView {
 async function chatOf($: $, d: Digest, now: number): Promise<Chat> {
   const title = d.title || 'Conversation'
   if (d.isCloud) {
+    // Local only: no cloud calls, even for a cloud tile left on the board from before the switch.
+    if (!speed.cloudMs) return { title, messages: [], isCut: false, state: 'failed' }
     const c = cloudConversation($, d.id, d.lastActivityMs, now)
     if (c.messages) return { title, messages: c.messages, isCut: true }
     return { title, messages: [], isCut: false, state: c.isDone ? 'failed' : 'loading' }

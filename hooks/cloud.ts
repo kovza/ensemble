@@ -191,14 +191,16 @@ const cachedDigests = () =>
 
 /**
  * Digests of the newest cloud sessions, as last read; never waits on the remote
- * tools. When 15 s have passed it starts a pass in the background: the list,
+ * tools. When 15 s (or the Refresh speed's longer wait) have passed it starts a pass in the background: the list,
  * then the events of at most 4 sessions that changed, those never loaded first,
  * then those loaded longest ago, so every session gets its turn.
  * Empty where the remote tools are not connected.
  */
-export function readCloud($: $, now: number): Digest[] {
+export function readCloud($: $, now: number, everyMs = LIST_EVERY_MS): Digest[] {
   lastNow = now
-  if (!pass && now - listedAt >= LIST_EVERY_MS && now >= pausedUntil) {
+  // "Local only": no cloud calls at all, and nothing from an earlier pass is shown.
+  if (everyMs <= 0) return []
+  if (!pass && now - listedAt >= Math.max(LIST_EVERY_MS, everyMs) && now >= pausedUntil) {
     listedAt = now
     pass = cloudPass($, now).catch(() => undefined).finally(() => { pass = undefined })
   }
