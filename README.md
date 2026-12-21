@@ -1,10 +1,23 @@
 # Ensemble
 
-**One live board for all your Claude Code sessions.** See what every session
-is doing, which ones need you, and what Claude said last, without hunting
-through terminal tabs, editor panels and windows.
+**One live board for all your Claude Code sessions.**
 
-![The Ensemble board in a wide terminal: pinned tiles on top, then every other session, each with its status and Claude's latest reply](docs/images/board-terminal-wide.png)
+Ensemble is a Claude Code plugin that shows your Claude Code sessions on one
+live board: what each one is doing, which ones need you, and what Claude said
+last. It works in the terminal, in the Claude Code panel in VS Code or Cursor,
+and in the desktop app, and shows cloud sessions too where Claude Code's
+remote tools are connected. You stop hunting through terminal tabs, editor
+panels and windows.
+
+Install it from a Claude Code terminal session:
+
+```
+/plugin install ensemble --marketplace kovza/ensemble
+```
+
+For the desktop app, and to update or remove it, see [Install](#install).
+
+![The Ensemble board in a wide terminal: two pinned session tiles on top, then ten more under Everything else. Each tile shows the project folder or Cloud, the session title, a status such as Needs you, Working or Done, and Claude's latest reply](docs/images/board-terminal-wide.png)
 
 Ensemble is a concept by kovza: a read-only Claude Code plugin that runs on
 your computer. Ensemble is not affiliated with or endorsed by
@@ -35,11 +48,11 @@ Ensemble puts them all on one board:
 
 **Claude Code desktop app**
 
-![The board in the Claude Code desktop app](docs/images/board-desktop-app.png)
+![The Ensemble board in its own plugin tab in the Claude Code desktop app: Refresh, Freeze, Clear board, Undo and Hidden buttons along the top, two pinned tiles, then ten more session tiles in three columns. Each tile has a pin and a close button, its status, and Claude's latest reply on a lighter panel with Show all](docs/images/board-desktop-app.png)
 
 **Claude Code panel in Cursor**
 
-![The board in the Claude Code panel inside Cursor](docs/images/board-editor-panel.png)
+![The Ensemble board in the Claude Code panel inside Cursor: the same session tiles in three columns, with Refresh, Freeze, Clear board and Hidden along the top, and pin, close and open buttons on each tile](docs/images/board-editor-panel.png)
 
 The board fits itself to the space it has: more columns in a wide window,
 fewer in a narrow one.
@@ -100,7 +113,7 @@ open it:
 - **Side by side:** click **Open board**. The board opens beside your
   session, so you can keep working in Claude Code with the board next to it.
 
-  ![A Claude Code session in the terminal on the left, the Ensemble board beside it on the right](docs/images/board-side-by-side.png)
+  ![A Claude Code session in the terminal on the left, with the Ensemble row above its prompt reading "12 on your board · 3 need you" and an Open board button. The Ensemble board is open beside it on the right, with pinned tiles on top and the other sessions below](docs/images/board-side-by-side.png)
 
 - **Full window:** type `/ensemble`. The board opens over the whole window.
   Escape closes it. Where the board can't open, `/ensemble` says so.
@@ -256,6 +269,48 @@ The code is small enough to check yourself:
 - **Long conversations** show their latest 400 messages.
 - **Only secrets are masked.** Folder names, titles and replies show as they
   are, so check the board before you share a screenshot of it.
+
+## FAQ
+
+**How do I see all my Claude Code sessions in one place?**
+Install Ensemble, start a new session, and click **Open board** in the
+Ensemble row above the prompt, or type `/ensemble`. Your Claude Code sessions
+on your computer show as tiles, plus cloud sessions where Claude Code's
+remote tools are connected.
+
+**How do I know which Claude Code session is waiting for me?**
+Sessions waiting on you at the prompt, or with an open question, a plan to
+approve, or a reply that asks you to decide, merge or review, show
+**Needs you** and come first after anything you pinned. The row above
+the prompt counts them in every session, such as `2 need you`.
+
+**Does it show cloud sessions from claude.ai/code?**
+Yes, where the session you open the board from has Claude Code's remote tools
+connected. Otherwise it shows the sessions on your computer only.
+
+**Does it work in VS Code, Cursor or the Claude Code desktop app?**
+Yes. The board opens in the Claude Code panel in VS Code or Cursor, and in its
+own plugin tab in the desktop app.
+
+**Can I answer a session from the board?**
+Not yet. The board is read-only: open the session itself to answer.
+
+**Does Ensemble send my code or conversations anywhere?**
+No. It reads Claude Code's own session files on your computer and makes no
+network requests of its own. Cloud sessions come only through Claude Code's
+own remote tools. See [Privacy and security](#privacy-and-security).
+
+**Will it slow Claude Code down?**
+Each check re-reads only the files that changed since the last one. Every
+open session runs its own copy of the board, so with many sessions open, set
+**Refresh speed** to Relaxed or Local only (see [Settings](#settings)).
+
+**Does it work with other coding agents?**
+No, only Claude Code for now.
+
+**Is Ensemble made by Anthropic?**
+No. It is an independent, open-source plugin, not affiliated with or endorsed
+by Anthropic.
 
 ## Development
 

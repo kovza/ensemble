@@ -90,5 +90,6 @@ is a standing instruction for this repo and overrides any default.
 - `scripts/scan-secrets.mjs`: the repo's secret scan; `.githooks/pre-commit` and `.githooks/commit-msg` run it.
 - `hooks/view.tsx`: drawing.
 - `docs/spec.md`: the design spec (what the board shows and does). `docs/images/`: the README's screenshots.
+- `llms.txt`: a plain summary of the plugin for AI tools and search.
 - `types/index.d.ts`: shared types and the `$.state` contract.
 - `hooks/*.test.ts(x)`: run with `claude plugin test .`. `scripts/*.test.mjs`: run with `node --test scripts/`.

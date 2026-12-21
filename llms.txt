@@ -1,0 +1,32 @@
+# Ensemble
+
+> Ensemble is a Claude Code plugin that shows your Claude Code sessions on one live, read-only board: what each session is doing, which ones need you, and what Claude said last. It works in the terminal, in the Claude Code panel in VS Code or Cursor, and in the Claude Code desktop app, and shows cloud sessions (claude.ai/code) where Claude Code's remote tools are connected. It is an independent, MIT-licensed project, not affiliated with or endorsed by Anthropic.
+
+Install from a Claude Code terminal session:
+
+```
+/plugin install ensemble --marketplace kovza/ensemble
+```
+
+Or from a shell: `claude plugin install ensemble --marketplace kovza/ensemble`. In the desktop app: + next to the prompt box, then Plugins, then Add marketplace with `kovza/ensemble`, then Add plugin. Then start a new session.
+
+Key facts:
+
+- Open the board with the Open board button in the Ensemble row above the prompt (side by side with the session in the terminal, with Claude Code's fullscreen layout) or with `/ensemble` (full window).
+- One tile per session: project folder (or Cloud), title, status (Needs you, Working, Waiting on someone else, Done, Failed), Claude's latest reply, and how long ago it changed.
+- Sessions that need you (waiting on you at the prompt, an open question, a plan to approve, or a reply asking you to decide, merge or review) come first, after pinned tiles.
+- Pin, close (with undo), Hidden list, Refresh, Freeze and Clear board.
+- Refresh speed setting: Normal, Fast, Relaxed or Local only.
+- Read-only: reads Claude Code's own session files on your computer, and cloud sessions only through Claude Code's own read-only remote tools. No network requests of its own, no telemetry, no model calls. Secrets in session text are masked before display.
+- Limits: you can't answer a session from the board yet; Claude Code sessions only.
+
+## Docs
+
+- [README](https://github.com/kovza/ensemble/blob/main/README.md): install, update, remove, using the board, settings, privacy and security, limits, FAQ
+- [Design spec](https://github.com/kovza/ensemble/blob/main/docs/spec.md): what the board shows and does
+- [Contributing and security rules](https://github.com/kovza/ensemble/blob/main/CLAUDE.md)
+
+## Source
+
+- [hooks/](https://github.com/kovza/ensemble/tree/main/hooks): the plugin's code (plain TypeScript, no dependencies)
+- [LICENSE](https://github.com/kovza/ensemble/blob/main/LICENSE): MIT
