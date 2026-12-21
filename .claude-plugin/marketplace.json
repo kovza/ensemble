@@ -1,5 +1,13 @@
 {
   "name": "ensemble",
-  "owner": { "name": "kovza" },
-  "plugins": [{ "name": "ensemble", "source": "./" }]
+  "description": "Ensemble: one live, read-only board for all your Claude Code sessions.",
+  "owner": {
+    "name": "kovza"
+  },
+  "plugins": [
+    {
+      "name": "ensemble",
+      "source": "./"
+    }
+  ]
 }

@@ -1,11 +1,30 @@
 {
   "name": "ensemble",
+  "displayName": "Ensemble",
   "version": "1.1.0",
-  "description": "A live, read-only work board of your own Claude Code sessions, opened from a row above the prompt.",
+  "description": "One live, read-only board for all your Claude Code sessions: which ones need you, what each is doing, and Claude's latest reply. Opens from a row above the prompt.",
   "author": {
     "name": "kovza"
   },
+  "homepage": "https://github.com/kovza/ensemble",
+  "repository": "https://github.com/kovza/ensemble",
+  "documentationUrl": "https://github.com/kovza/ensemble#readme",
+  "supportUrl": "https://github.com/kovza/ensemble/issues",
+  "privacyPolicyUrl": "https://github.com/kovza/ensemble#privacy-and-security",
   "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "sessions",
+    "dashboard",
+    "board",
+    "agents",
+    "productivity",
+    "terminal",
+    "read-only"
+  ],
+  "network": {
+    "hosts": []
+  },
   "types": "./types/index.d.ts",
   "userConfig": {
     "refreshSpeed": {
