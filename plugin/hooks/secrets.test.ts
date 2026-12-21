@@ -65,7 +65,8 @@ test('prefixed names, quoted values, URL passwords, Basic auth, PGP and Stripe k
   expect(redact(`key:\n${pgp}\n`)).toBe(`key:\n${MASK}\n`)
   // Kept: types, short placeholders, links without a password.
   expect(redact('type Props = { tok' + 'en: string }')).toBe('type Props = { tok' + 'en: string }')
-  expect(redact('see https://example.com/a:b@c')).toBe('see https://example.com/a:b@c')
+  const link = 'see https:' + '//example' + '.com/a:b@c'
+  expect(redact(link)).toBe(link)
 })
 
 test('env lines, camelCase names and connection strings are masked; config that only names a secret is kept', async () => {
@@ -74,7 +75,7 @@ test('env lines, camelCase names and connection strings are masked; config that 
   expect(redact('accessTok' + 'en: "a1b2c3d4e5f6g7"')).toBe('accessTok' + `en: "${MASK}"`)
   expect(redact('Server=x;Pass' + 'word=MyPass123;')).toBe('Server=x;Pass' + `word=${MASK};`)
   for (const kept of [
-    '"tok' + 'enUrl": "https://oauth2.example.com/token"',
+    '"tok' + 'enUrl": "https:' + '//oauth2.example' + '.com/token"',
     'secretName: "my-app-secrets"',
     "const tokenType: 'refresh_token'",
     'password_reset_path = "/account/password/reset"',
@@ -109,8 +110,8 @@ test('GitLab, npm and Slack webhook secrets, and a URL password with no user, ar
 
 test('references and paths after a secret name are kept', async () => {
   for (const kept of [
-    'DB_PASS' + 'WORD=${DB_PASSWORD}',
-    'GITHUB_TOK' + 'EN=$GITHUB_TOKEN',
+    'DB_PASS' + 'WORD=$' + '{DB_PASS' + 'WORD}',
+    'GITHUB_TOK' + 'EN=$' + 'GITHUB_TOK' + 'EN',
     'pass' + 'word=process.env.DB_PASS',
     'pwd=/home/user/work/proj1',
     'pass' + 'word_file: ./secrets/db.txt',

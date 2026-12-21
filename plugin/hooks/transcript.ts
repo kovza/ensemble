@@ -180,7 +180,7 @@ const WAKE_THREAD = /^\s*<wake\b[^>]{0,400}>[^]{0,400}?<thread ts="([A-Za-z0-9_.
 /** The thread a wake row names, if the row is one. */
 export function wakeThread(row: Row): string | undefined {
   const content = row.message?.content
-  return row.type === 'user' && isMain(row) && typeof content === 'string' ? WAKE_THREAD.exec(content)?.[1] : undefined
+  return row.type === 'user' && isMain(row) && typeof content === 'string' ? content.match(WAKE_THREAD)?.[1] : undefined
 }
 
 // ---- Does a reply end by asking the person for something? ----

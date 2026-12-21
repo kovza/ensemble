@@ -28,5 +28,5 @@ Key facts:
 
 ## Source
 
-- [hooks/](https://github.com/kovza/ensemble/tree/main/hooks): the plugin's code (plain TypeScript, no dependencies)
+- [plugin/](https://github.com/kovza/ensemble/tree/main/plugin): the plugin itself, all that is installed (plain TypeScript, no dependencies)
 - [LICENSE](https://github.com/kovza/ensemble/blob/main/LICENSE): MIT

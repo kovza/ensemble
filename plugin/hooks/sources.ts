@@ -4,8 +4,8 @@
 // through Claude Code's own file API. Nothing else is opened: every
 // read passes `readable`, which refuses any other path and any credential file.
 // Text taken from a session is masked for secrets before it is kept or drawn.
-import type { EngineInterface } from 'claude-code'
 import type { ChatMessage, Digest, Live, Question } from '../types'
+import type { Engine } from './engine'
 import { baseName, TITLE_RANK } from './board'
 import { readCloud } from './cloud'
 import { isCredentialFile, redact } from './secrets.mjs'
@@ -38,11 +38,11 @@ const paths = new Map<string, string>()
  * `<root>/projects/<project>/<session>.jsonl`. Undefined for any other shape.
  */
 export function rootOf(transcriptPath: string): string | undefined {
-  return /^(.+)\/projects\/[^/]+\/[^/]+\.jsonl$/.exec(transcriptPath.replace(/\\/g, '/'))?.[1]
+  return transcriptPath.replace(/\\/g, '/').match(/^(.+)\/projects\/[^/]+\/[^/]+\.jsonl$/)?.[1]
 }
 
-async function configRoot($: EngineInterface): Promise<string> {
-  const root = rootOf((await $.session.info()).transcriptPath)
+async function configRoot(io: Engine): Promise<string> {
+  const root = rootOf((await io.session.info()).transcriptPath)
   if (!root) throw new Error('this session keeps no transcript, so its configuration folder is unknown')
   return root
 }
@@ -66,7 +66,7 @@ let maskedChars = 0
 export const maskCacheChars = () => maskedChars
 const MASKED_MAX_CHARS = 8_000_000
 /** Text with secrets masked: by this mod's own patterns, then by Claude Code's. Never logged. */
-async function clean($: EngineInterface, text: string): Promise<string> {
+async function clean(io: Engine, text: string): Promise<string> {
   if (!text) return text
   const hit = masked.get(text)
   if (hit !== undefined) {
@@ -85,7 +85,7 @@ async function clean($: EngineInterface, text: string): Promise<string> {
     pieces.push(out.slice(at, end))
     at = end
   }
-  out = (await Promise.all(pieces.map(p => $.session.redact(p).catch(() => p)))).join('')
+  out = (await Promise.all(pieces.map(p => io.session.redact(p).catch(() => p)))).join('')
   // Another call may have stored the same text meanwhile: count it once.
   const twin = masked.get(text)
   if (twin !== undefined) {
@@ -102,42 +102,42 @@ async function clean($: EngineInterface, text: string): Promise<string> {
   return out
 }
 
-async function cleanQuestion($: EngineInterface, q: Question | undefined): Promise<Question | undefined> {
+async function cleanQuestion(io: Engine, q: Question | undefined): Promise<Question | undefined> {
   if (!q) return q
   return {
     ...q,
-    question: await clean($, q.question),
-    header: q.header && (await clean($, q.header)),
+    question: await clean(io, q.question),
+    header: q.header && (await clean(io, q.header)),
     options: await Promise.all(q.options.map(async o => ({
       ...o,
-      label: await clean($, o.label),
-      description: o.description && (await clean($, o.description)),
+      label: await clean(io, o.label),
+      description: o.description && (await clean(io, o.description)),
     }))),
-    answers: await Promise.all(q.answers.map(a => clean($, a))),
+    answers: await Promise.all(q.answers.map(a => clean(io, a))),
   }
 }
 
 /** Only the project folder's name is kept, masked, never the whole path. */
-async function folderOf($: EngineInterface, cwd: string | undefined): Promise<string | undefined> {
-  return cwd ? clean($, baseName(cwd)) : undefined
+async function folderOf(io: Engine, cwd: string | undefined): Promise<string | undefined> {
+  return cwd ? clean(io, baseName(cwd)) : undefined
 }
 
-export async function cleanDigest($: EngineInterface, d: Digest): Promise<Digest> {
-  const out = { ...d, cwd: await folderOf($, d.cwd), title: await clean($, d.title), lastReply: await clean($, d.lastReply), question: await cleanQuestion($, d.question) }
+export async function cleanDigest(io: Engine, d: Digest): Promise<Digest> {
+  const out = { ...d, cwd: await folderOf(io, d.cwd), title: await clean(io, d.title), lastReply: await clean(io, d.lastReply), question: await cleanQuestion(io, d.question) }
   // A thread id is session text too: one that looks like a secret is dropped, never kept or used to group.
   // Only this mod's own patterns judge it, so a real id is never dropped by a broader masker.
   if (d.threadKey !== undefined && redact(d.threadKey) !== d.threadKey) delete out.threadKey
   return out
 }
 
-export async function cleanMessages($: EngineInterface, messages: ChatMessage[]): Promise<ChatMessage[]> {
-  return Promise.all(messages.map(async m => ({ ...m, text: await clean($, m.text), question: await cleanQuestion($, m.question) })))
+export async function cleanMessages(io: Engine, messages: ChatMessage[]): Promise<ChatMessage[]> {
+  return Promise.all(messages.map(async m => ({ ...m, text: await clean(io, m.text), question: await cleanQuestion(io, m.question) })))
 }
 
 /** The config root this pass read under; every read checks against it. */
 let rootDir = ''
-function list($: EngineInterface, dir: string) {
-  return $.fs.list(dir).catch(() => [])
+function list(io: Engine, dir: string) {
+  return io.fs.list(dir).catch(() => [])
 }
 
 /** Drop cache entries whose key is no longer seen. */
@@ -146,19 +146,19 @@ function prune<V>(cache: Map<string, V>, seen: Set<string>) {
 }
 
 /** Live state of every running session; a file is read again only when it changed. */
-async function readLive($: EngineInterface, root: string): Promise<Live[]> {
+async function readLive(io: Engine, root: string): Promise<Live[]> {
   const dir = join(root, 'sessions')
-  const entries = (await list($, dir)).filter(f => f.kind === 'file' && /^\d+\.json$/.test(f.name))
+  const entries = (await list(io, dir)).filter(f => f.kind === 'file' && /^\d+\.json$/.test(f.name))
   const out: Live[] = []
   for (const f of entries) {
     let hit = lives.get(f.name)
     if (!same(hit, f)) {
-      const text = await $.fs.read(readable(root, join(dir, f.name))).catch(() => '')
+      const text = await io.fs.read(readable(root, join(dir, f.name))).catch(() => '')
       const live = parseLive(text)
       // The session's name and what it waits for are text a person or session wrote: mask them too.
-      if (live?.name) live.name = await clean($, live.name)
-      if (live?.waitingFor) live.waitingFor = await clean($, live.waitingFor)
-      if (live) live.cwd = await folderOf($, live.cwd)
+      if (live?.name) live.name = await clean(io, live.name)
+      if (live?.waitingFor) live.waitingFor = await clean(io, live.waitingFor)
+      if (live) live.cwd = await folderOf(io, live.cwd)
       hit = { mtimeMs: f.mtimeMs, size: f.size, live }
       lives.set(f.name, hit)
     }
@@ -169,12 +169,12 @@ async function readLive($: EngineInterface, root: string): Promise<Live[]> {
 }
 
 /** Every top-level transcript, newest first. Subagent transcripts live in subfolders and are skipped. */
-async function transcripts($: EngineInterface, root: string): Promise<File[]> {
+async function transcripts(io: Engine, root: string): Promise<File[]> {
   const projects = join(root, 'projects')
   const files: File[] = []
-  for (const p of await list($, projects)) {
+  for (const p of await list(io, projects)) {
     if (p.kind !== 'dir') continue
-    for (const f of await list($, join(projects, p.name))) {
+    for (const f of await list(io, join(projects, p.name))) {
       if (f.kind !== 'file' || !f.name.endsWith('.jsonl') || f.size === 0) continue
       files.push({ id: f.name.slice(0, -'.jsonl'.length), path: join(projects, p.name, f.name), mtimeMs: f.mtimeMs, size: f.size })
     }
@@ -192,19 +192,19 @@ const DEEP_PER_PASS = 4
 let deepLeft = DEEP_PER_PASS
 
 /** The thread of a spawned session, from its first wake row between `from` and `to`. */
-async function deepThread($: EngineInterface, f: File, from: number, to: number): Promise<string | undefined> {
+async function deepThread(io: Engine, f: File, from: number, to: number): Promise<string | undefined> {
   for (let at = from; at < to && at < from + DEEP_MAX; at += DEEP_STEP) {
     // Each step starts a little early, so a row cut at the edge of one is whole in the next.
     // The last runs a little into the end already read, whose first line that read cut.
     const start = Math.max(0, at - HEAD)
     const stop = Math.min(f.size, at + DEEP_STEP >= to ? to + HEAD : at + DEEP_STEP)
-    const key = threadIn(await $.fs.read(readable(rootDir, f.path), { offset: start, length: stop - start }))
+    const key = threadIn(await io.fs.read(readable(rootDir, f.path), { offset: start, length: stop - start }))
     if (key) return key
   }
   return undefined
 }
 
-async function digestOf($: EngineInterface, f: File): Promise<Digest> {
+async function digestOf(io: Engine, f: File): Promise<Digest> {
   const cached = digests.get(f.id)
   if (same(cached, f)) return cached!.digest
 
@@ -213,7 +213,7 @@ async function digestOf($: EngineInterface, f: File): Promise<Digest> {
   let offset = 0
   for (const tail of TAILS) {
     offset = Math.max(0, f.size - tail)
-    digest = parseDigest(f.id, await $.fs.read(readable(rootDir, f.path), { offset, length: f.size - offset }), { isTail: offset > 0 })
+    digest = parseDigest(f.id, await io.fs.read(readable(rootDir, f.path), { offset, length: f.size - offset }), { isTail: offset > 0 })
     if (!isEmpty(digest) || offset === 0) break
   }
   if (!digest || isEmpty(digest)) {
@@ -231,7 +231,7 @@ async function digestOf($: EngineInterface, f: File): Promise<Digest> {
     // The first wake, near the start, names the thread when no later one is in the tail.
     let held = heads.get(f.id)
     if (!held) {
-      const text = await $.fs.read(readable(rootDir, f.path), { offset: 0, length: HEAD })
+      const text = await io.fs.read(readable(rootDir, f.path), { offset: 0, length: HEAD })
       held = { digest: parseDigest(f.id, text), isSpawned: wasSpawned(text) }
       heads.set(f.id, held)
     }
@@ -247,7 +247,7 @@ async function digestOf($: EngineInterface, f: File): Promise<Digest> {
       if (deepLeft <= 0) isDeferred = true
       else {
         deepLeft--
-        threadKey = await deepThread($, f, HEAD, offset)
+        threadKey = await deepThread(io, f, HEAD, offset)
       }
     }
     if (threadKey) digest = { ...digest, threadKey }
@@ -259,7 +259,7 @@ async function digestOf($: EngineInterface, f: File): Promise<Digest> {
   }
   if (digest.threadKey) threads.set(f.id, digest.threadKey)
   if (!digest.lastActivityMs) digest = { ...digest, lastActivityMs: f.mtimeMs }
-  digest = await cleanDigest($, digest)
+  digest = await cleanDigest(io, digest)
   // Not kept when its search waits, so the next pass reads it again.
   if (!isDeferred) digests.set(f.id, { mtimeMs: f.mtimeMs, size: f.size, digest })
   return digest
@@ -269,16 +269,16 @@ async function digestOf($: EngineInterface, f: File): Promise<Digest> {
  * One pass: the live state, and digests of the newest transcripts plus any
  * `wanted` ids (pinned ones) and running sessions that are older.
  */
-export async function readFeed($: EngineInterface, wanted: string[], cloudMs?: number): Promise<{ digests: Digest[]; live: Live[] }> {
-  const root = await configRoot($)
+export async function readFeed(io: Engine, wanted: string[], cloudMs?: number): Promise<{ digests: Digest[]; live: Live[] }> {
+  const root = await configRoot(io)
   rootDir = root
   deepLeft = DEEP_PER_PASS
-  const now = await $.clock.now()
+  const now = await io.clock.now()
   const [live, files, cloud] = await Promise.all([
-    readLive($, root),
-    transcripts($, root),
+    readLive(io, root),
+    transcripts(io, root),
     // Never waits on the remote tools: the last cloud pass's digests, read in the background.
-    Promise.all(readCloud($, now, cloudMs).map(d => cleanDigest($, d))).catch(() => [] as Digest[]),
+    Promise.all(readCloud(io, now, cloudMs).map(d => cleanDigest(io, d))).catch(() => [] as Digest[]),
   ])
   paths.clear()
   for (const f of files) paths.set(f.id, f.path)
@@ -289,7 +289,7 @@ export async function readFeed($: EngineInterface, wanted: string[], cloudMs?: n
   const out: Digest[] = []
   for (const f of picked) {
     try {
-      out.push(await digestOf($, f))
+      out.push(await digestOf(io, f))
     } catch {
       // A file that vanished or cannot be read is left off this pass.
     }
@@ -367,10 +367,10 @@ function bytesOf(base64: string): Uint8Array {
 let open: { id: string; path: string; tail: Tail; messages: ChatMessage[] } | undefined
 
 /** The conversation of one session, for the side panel; `isCut` when older text was left out. */
-export async function readConversation($: EngineInterface, id: string): Promise<{ messages: ChatMessage[]; isCut: boolean }> {
+export async function readConversation(io: Engine, id: string): Promise<{ messages: ChatMessage[]; isCut: boolean }> {
   const path = paths.get(id)
   if (!path) return { messages: [], isCut: false }
-  const { size } = await $.fs.stat(readable(rootDir, path))
+  const { size } = await io.fs.stat(readable(rootDir, path))
 
   let o = open
   if (!o || o.id !== id || o.path !== path || size < o.tail.bytes) {
@@ -380,7 +380,7 @@ export async function readConversation($: EngineInterface, id: string): Promise<
   // Catch up a few windows at most per draw; the rest comes on the next one.
   for (let pass = 0; pass < 4 && size > tail.bytes; pass++) {
     const length = Math.min(size - tail.bytes, WHOLE)
-    const read = await $.fs.read(readable(rootDir, path), { offset: tail.bytes, length, as: 'bytes' })
+    const read = await io.fs.read(readable(rootDir, path), { offset: tail.bytes, length, as: 'bytes' })
     const chunk = bytesOf(read.base64)
     if (chunk.length === 0) break // the file changed under the read: try again next draw
     const next = takeBytes(tail, chunk, chunk.length >= WHOLE)
@@ -388,7 +388,7 @@ export async function readConversation($: EngineInterface, id: string): Promise<
     tail = next
   }
   if (tail !== o.tail) {
-    o = { ...o, tail, messages: await cleanMessages($, parseConversation(tail.rows.map(r => r.text).join('\n'))) }
+    o = { ...o, tail, messages: await cleanMessages(io, parseConversation(tail.rows.map(r => r.text).join('\n'))) }
   }
   open = o
   return { messages: o.messages, isCut: o.tail.isCut }

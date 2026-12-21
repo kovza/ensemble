@@ -2,10 +2,11 @@
 // Wiring only: events, the refresh timer, the band above the prompt, the
 // full-window board pane and /ensemble.
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, FsReadOptions, Register } from 'claude-code'
 import type { BoardState, ChatMessage, Digest } from '../types'
+import type { Engine } from './engine'
 import * as rules from './board'
-import { readCloudConversation } from './cloud'
+import { CLOUD_TOOLS, readCloudConversation } from './cloud'
 import { cleanMessages, readConversation, readFeed } from './sources'
 import { speedOf, SPEEDS, type Speed } from './speed'
 import { drawBand, drawScreen, type BandView, type BoardActions, type Chat } from './view'
@@ -33,6 +34,37 @@ let lastSig = ''
 /** The store's version this session's board last matched. */
 let storeVersion = -1
 
+/**
+ * Every call the reading files (sources.ts, cloud.ts) make to Claude Code, made
+ * here and handed to them: listing and reading files (each path checked by
+ * `readable()` first), masking text, the clock, and the cloud tools, which this
+ * lets through only for the two read-only ones in CLOUD_TOOLS.
+ */
+export function engineOf($: EngineInterface): Engine {
+  return {
+    fs: {
+      list: (...args) => $.fs.list(...args),
+      read: ((path: string, options?: FsReadOptions) => (options ? $.fs.read(path, options) : $.fs.read(path))) as Engine['fs']['read'],
+      stat: (...args) => $.fs.stat(...args),
+    },
+    session: {
+      info: (...args) => $.session.info(...args),
+      redact: (...args) => $.session.redact(...args),
+    },
+    clock: {
+      now: (...args) => $.clock.now(...args),
+      sleep: (...args) => $.clock.sleep(...args),
+    },
+    tool: {
+      list: (...args) => $.tool.list(...args),
+      call: ((input: Parameters<EngineInterface['tool']['call']>[0]) => {
+        if (!(CLOUD_TOOLS as readonly string[]).includes(input.tool)) return Promise.reject(new Error('ensemble: not a read-only cloud tool'))
+        return $.tool.call(input)
+      }) as Engine['tool']['call'],
+    },
+  }
+}
+
 /** Take the board from the store when another session changed it. */
 async function syncBoard($: EngineInterface) {
   const held = await $.store.get(STORE_KEY, { isVersioned: true })
@@ -49,7 +81,7 @@ async function tick($: EngineInterface) {
     const state = await read($, board)
     // The opened conversation stays in the feed even past the newest sessions.
     const opened = await read($, openId)
-    const { digests, live } = await readFeed($, opened ? [...state.pins, opened] : state.pins, speed.cloudMs)
+    const { digests, live } = await readFeed(engineOf($), opened ? [...state.pins, opened] : state.pins, speed.cloudMs)
     const now = await $.clock.now()
     const sig = JSON.stringify([digests, live])
     const { readAt } = await read($, feed)
@@ -183,8 +215,8 @@ function cloudConversation($: EngineInterface, id: string, at: number, now: numb
   const mine: CloudChat = { id, at, asked: now, isDone: false, messages: c?.id === id ? c.messages : undefined }
   cloudOpen = mine
   quietly(
-    readCloudConversation($, id)
-      .then(m => withinMinute($, cleanMessages($, m)))
+    readCloudConversation(engineOf($), id)
+      .then(m => withinMinute($, cleanMessages(engineOf($), m)))
       .then(
         m => { mine.messages = m },
         () => undefined,
@@ -261,6 +293,6 @@ async function chatOf($: EngineInterface, d: Digest, now: number): Promise<Chat>
     if (c.messages) return { title, messages: c.messages, isCut: true }
     return { title, messages: [], isCut: false, state: c.isDone ? 'failed' : 'loading' }
   }
-  const convo = await readConversation($, d.id).catch(() => undefined)
+  const convo = await readConversation(engineOf($), d.id).catch(() => undefined)
   return convo ? { title, ...convo } : { title, messages: [], isCut: false, state: 'failed' }
 }

@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "ensemble-board",
-      "source": "./"
+      "source": "./plugin"
     }
   ],
   "renames": {

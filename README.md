@@ -228,15 +228,23 @@ folder (or wherever `CLAUDE_CONFIG_DIR` points):
 About every 3 seconds (see Refresh speed) it lists those two folders and re-reads only the files
 that changed. One guard in the code refuses every other path.
 
-**What it never reads.** No credential file: not
-`~/.claude/.credentials.json`, the macOS keychain, `.key`, `.pem` or `.env`
-files, or anything else that holds a token or password.
+**What it never reads.** Credential files. Its file guard lets through only
+the two kinds of files above, so Claude Code's sign-in file, the macOS
+keychain, `.key`, `.pem` and `.env` files, and anything else that holds a
+token or password stay closed to it.
 
-**Cloud sessions** (claude.ai/code) come only through Claude's own `claude-code-remote` tools,
-where your session has them: `list_sessions` and `list_events`, both
-read-only, at most every 15 seconds (every minute on Relaxed, never on Local
-only). Where those tools aren't connected, the board shows the sessions on
-your computer only.
+**Cloud sessions** (claude.ai/code) come only through two read-only tools of
+Claude Code's own `claude-code-remote` connection, where your session has
+them. Ensemble calls no other tool.
+
+| Tool | What it reads | When |
+| --- | --- | --- |
+| `list_sessions` | Your 50 newest sessions: id, title, status, last change | Each cloud check: every 15 s (every minute on Relaxed). While the tools look missing, a call for one session, at most every 30 s, checks whether they answer |
+| `list_events` | Up to 100 of a session's latest events per call; when a page holds no messages it reads one page further back (two for an open conversation) | In each check, for at most 4 sessions that changed; and when you open a cloud conversation on the board, then again when it changes, or a minute after a failed load |
+
+On **Local only** neither is called. Where the tools aren't connected, the
+board shows the sessions on your computer only. A remote call that goes
+unanswered for 20 seconds pauses cloud checks for 5 minutes.
 
 **Secrets are masked.** Text from a session (titles, replies, questions,
 conversations) is masked for keys, tokens and passwords before it is kept or
@@ -259,8 +267,8 @@ plugin in `~/.claude/plugins/store/`.
 - No sending prompts, answers or messages to any session
 
 **What it runs and sends.** Nothing runs but Ensemble's own TypeScript,
-inside Claude Code: no programs, shell commands or package installs. Ensemble
-sends nothing anywhere itself. The only calls that leave your computer are
+inside Claude Code: no programs, shell commands or package installs, and
+nothing is downloaded. Ensemble sends nothing anywhere itself. The only calls that leave your computer are
 Claude Code's own read-only remote tools, `list_sessions` and `list_events`,
 which Claude Code sends to your own claude.ai account to list your cloud
 sessions and read their messages. Local only turns those off.
@@ -281,13 +289,13 @@ The code is small enough to check yourself:
 
 | File | What it does |
 | --- | --- |
-| `hooks/register.tsx` | Wiring |
-| `hooks/sources.ts` | The only file that reads from disk |
-| `hooks/cloud.ts` | Cloud sessions, through the two read-only remote tools |
-| `hooks/secrets.mjs` | What a secret looks like: masking, and files never to read |
-| `hooks/transcript.ts` | Transcript parser |
-| `hooks/board.ts` | Board rules |
-| `hooks/view.tsx` | Drawing |
+| `plugin/hooks/register.tsx` | Wiring. The only file that uses Claude Code's interface directly; it hands the others just the calls in `plugin/hooks/engine.ts` |
+| `plugin/hooks/sources.ts` | The only file that reads from disk |
+| `plugin/hooks/cloud.ts` | Cloud sessions, through the two read-only remote tools |
+| `plugin/hooks/secrets.mjs` | What a secret looks like: masking, and files never to read |
+| `plugin/hooks/transcript.ts` | Transcript parser |
+| `plugin/hooks/board.ts` | Board rules |
+| `plugin/hooks/view.tsx` | Drawing |
 
 ## Limits
 
@@ -350,18 +358,21 @@ by Anthropic.
 
 ## Development
 
-From the repo folder:
+The plugin itself is the `plugin/` folder: what you install, and all that
+is submitted to the plugin directory. Docs, screenshots, the secret scan and
+these rules stay outside it. From the repo folder:
 
 ```
+claude plugin validate plugin
 claude plugin validate .
-claude plugin test .
+claude plugin test plugin
 node --test scripts/
 ```
 
 To try your clone without installing it:
 
 ```
-claude --plugin-dir /path/to/ensemble
+claude --plugin-dir /path/to/ensemble/plugin
 ```
 
 Turn on the secret scan before your first commit. It runs on every commit and

@@ -7,7 +7,7 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findSecrets, isCredentialFile, redact, MASK } from '../hooks/secrets.mjs'
+import { findSecrets, isCredentialFile, redact, MASK } from '../plugin/hooks/secrets.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const scanner = join(here, 'scan-secrets.mjs')

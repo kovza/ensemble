@@ -15,7 +15,7 @@
 import { execFileSync } from 'node:child_process'
 import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { findSecrets, isCredentialFile, redact } from '../hooks/secrets.mjs'
+import { findSecrets, isCredentialFile, redact } from '../plugin/hooks/secrets.mjs'
 
 const ALLOW = 'scan-secrets: allow'
 /** The kinds a line may allow; known key shapes are never allowed. */

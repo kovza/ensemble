@@ -98,7 +98,7 @@ test('readCloud never waits, lists at most every 15 s, and backs off from a sess
 test('every cloud session gets its turn, even while others keep changing', async () => {
   const asked: { tool: string; session_id?: string }[] = []
   let at = 1
-  const ids = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map(id => `session_${id}`)
+  const ids = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map(id => 'session_' + id)
   const fake = fakeEngine(() => ids.map(id => row(id, at)), asked)
   forgetCloud()
   for (const now of [9_000_000, 9_020_000]) {
