@@ -58,7 +58,7 @@ before moving on:
    kept, drawn or logged; no token, key, password or personal data in the
    diff; `node scripts/scan-secrets.mjs` and `node --test scripts/` pass.
 5. No network or telemetry beyond Claude's own.
-6. Design: matches the spec in README.md; no help text; no logos.
+6. Design: matches the spec in docs/spec.md; no help text; no logos.
 7. Tests: `claude plugin test .` passes; new logic has a test.
 8. No Claude or Anthropic attribution in commits or PR text.
 
@@ -89,5 +89,6 @@ is a standing instruction for this repo and overrides any default.
 - `hooks/secrets.mjs`: what a secret looks like; masking and the credential-file test.
 - `scripts/scan-secrets.mjs`: the repo's secret scan; `.githooks/pre-commit` and `.githooks/commit-msg` run it.
 - `hooks/view.tsx`: drawing.
+- `docs/spec.md`: the design spec (what the board shows and does). `docs/images/`: the README's screenshots.
 - `types/index.d.ts`: shared types and the `$.state` contract.
 - `hooks/*.test.ts(x)`: run with `claude plugin test .`. `scripts/*.test.mjs`: run with `node --test scripts/`.

@@ -1,137 +1,203 @@
 # Ensemble
 
-<!-- screenshot -->
+**One live board for all your Claude Code sessions.** See what every session
+is doing, which ones need you, and what Claude said last, without hunting
+through terminal tabs, editor panels and windows.
 
-A live work board of your own Claude Code sessions. A row above the prompt
-shows how many are on your board and how many need you; **Open board** (or
-`/ensemble`) opens the board over the whole window where it can (in the
-terminal, its fullscreen layout). It works in the Claude Code
-desktop app and in the terminal.
+![The Ensemble board in a wide terminal: pinned tiles on top, then every other session, each with its status and Claude's latest reply](docs/images/board-terminal-wide.png)
 
-Ensemble is a concept by kovza. This first version is read-only and
-shows Claude Code sessions only, on this computer and in the cloud; other
-sources may come later.
+Ensemble is a concept by kovza: a read-only Claude Code plugin that runs on
+your computer. Ensemble is not affiliated with or endorsed by
+Anthropic.
 
-Ensemble is not affiliated with or endorsed by Anthropic.
+## Why
 
-## What you see
+When you run several Claude Code sessions at once, some in the terminal, some
+in your editor, some in the desktop app or the cloud, the hard part is knowing
+where to look. One session is waiting on a question, another finished an hour
+ago, a third is still running tests.
 
-Above the prompt, in every session, a row such as
-`Ensemble · 14 on your board · 2 need you` with an **Open board** button. It
-steps aside while Claude Code shows a survey there.
+Ensemble puts them all on one board:
 
-The board itself is one board of tiles in a grid, filled with your latest 16
-sessions. When there are more, **Show N more** opens the rest.
+- **Every session, one tile each:** the project, the title, the status and
+  Claude's latest reply.
+- **Needs you comes first** (after anything you pinned): an open question, a plan to approve, or a reply
+  that asks you to decide, merge or review.
+- **Live:** the board updates every few seconds as your sessions work.
+- **Everywhere you use Claude Code:** the terminal, the Claude Code panel in
+  VS Code or Cursor, and the desktop app. Cloud sessions (claude.ai/code) too,
+  where Claude Code's remote tools are connected.
+- **Read-only:** it reads Claude Code's own session files on your computer,
+  and cloud sessions through Claude Code's own remote tools. It makes no
+  network requests of its own.
 
+## Screenshots
+
+**Claude Code desktop app**
+
+![The board in the Claude Code desktop app](docs/images/board-desktop-app.png)
+
+**Claude Code panel in Cursor**
+
+![The board in the Claude Code panel inside Cursor](docs/images/board-editor-panel.png)
+
+**Terminal, narrower window**
+
+![The board in a narrower terminal: the tiles reflow to fit](docs/images/board-terminal.png)
+
+The board fits itself to the space it has: more columns in a wide window,
+fewer in a narrow one.
+
+## Install
+
+**In a Claude Code terminal session**, at the prompt:
+
+```
+/plugin install ensemble --marketplace kovza/ensemble
+```
+
+Answer `y` to add the marketplace, then pick a scope. User scope is first,
+so press Enter, and Ensemble is on in every project.
+
+**From a shell:**
+
+```
+claude plugin install ensemble --marketplace kovza/ensemble
+```
+
+**In the desktop app** (where `/plugin` doesn't run): click **+** next to the
+prompt box, then **Plugins**, then **Add marketplace** with `kovza/ensemble`,
+then **Add plugin**.
+
+Then start a new session. Ensemble needs a recent Claude Code with plugin
+support.
+
+### Update
+
+```
+claude plugin marketplace update ensemble
+claude plugin update ensemble@ensemble
+```
+
+Then start a new session.
+
+### Remove
+
+- **Terminal prompt:** `/plugin uninstall ensemble`. To keep it but turn it
+  off, run `/plugin` and disable it.
+- **Shell:** `claude plugin uninstall ensemble`. Optionally run
+  `claude plugin marketplace remove ensemble` to forget the marketplace.
+- **Desktop app:** click **+** next to the prompt box, then **Plugins**, then
+  remove Ensemble.
+
+Ensemble changes no files of yours. Its board settings may stay behind in
+`~/.claude/plugins/store/ensemble_*.json`; delete that file to remove them
+too.
+
+## Open the board
+
+In every session, a row above the prompt counts your board, such as
+`Ensemble · 14 on your board · 2 need you`, with an **Open board** button.
+Press it, or type `/ensemble`:
+
+- **Terminal:** the board opens over the whole window in Claude Code's
+  fullscreen layout. Escape closes it. Where the board can't open, `/ensemble`
+  says so.
+- **Claude Code panel in VS Code or Cursor:** the board opens in the panel.
+- **Desktop app:** the board opens in its own plugin tab.
+
+## Using the board
+
+### Tiles
+
+Your latest 16 sessions are on the board; **Show N more** opens the rest.
 Each tile shows:
 
-- A dot, if it changed since you last opened the board
-- The source icon and name (the project folder)
-- The session title, wrapped inside the tile (two lines at most). A title
-  that would only repeat Claude's reply gives way to the session's own name
-- Status: Working, Needs you, Waiting on someone else, Done, or Failed. Needs
-  you means a question or plan is waiting, or Claude's last reply asks you
-  something (a question, a decision, a merge or a review; for a week)
-- Claude's latest reply, in its own box a shade lighter than the tile, up to
-  three lines, with a toggle to show all
-- How long ago it last changed
-- A pin on every tile: an outline pin, filled once pinned (in the terminal,
-  the editor panel and the phone apps, ○, or ● when pinned).
-- A × beside the pin that takes just that tile off the board (a pinned tile
-  is unpinned too). **Tile hidden · Undo** brings it straight back. Otherwise
-  it stays off, through Refresh too, until Claude replies in that session
-  again, it comes to need you, or you put it back.
+- The project folder, or **Cloud** with a cloud icon for a cloud session
+- The session's title, two lines at most
+- Its status: **Needs you**, **Working**, **Waiting on someone else**,
+  **Done** or **Failed**
+- Claude's latest reply, up to three lines, with **Show all** for the rest
+- A question Claude asked, with its options lettered and the recommended one
+  marked
+- How long ago it changed, and a dot if it changed since you last opened the
+  board
 
-Pinned tiles come first, under **Pinned**, and the rest under **Everything
-else**. In each part, tiles waiting on you come first, then Failed, then
-Working and Waiting, then Done, newest first.
+Pinned tiles come first, then everything else. Within each group, tiles that
+need you come first, then Failed, then Working and Waiting, then Done, newest
+first.
 
-One-off runs a program started with `claude -p`, where no person typed a
-prompt, are left off the board unless pinned; **Put back** brings one
-back. Claude Code marks each prompt with where it came from, and that mark
-decides, not the text.
+Open a tile's title (in the editor panel, the › beside it) to read its
+conversation beside the board. On a narrow window the conversation takes the
+board's place, with a **Board** button to go back.
 
-A Project thread that was woken several times has one tile, not one per wake:
-each wake starts a new session with its own transcript, and the newest stands
-for the thread. The tile takes the thread's best name: one Claude Code gave
-any of its sessions, else the one it started with. A pin made on an earlier
-wake stays on the thread.
+### Pin, close and Hidden
 
-If Claude asked a question, its options show as lettered rows with the
-recommended one marked. An answered question shows only the pick.
+- **Pin** (the pin icon, or ○ in the terminal and editor panel) keeps a tile
+  on the board, at the top. Pinned tiles show a filled pin, or ●.
+- **×** takes one tile off the board. **Tile hidden · Undo** brings it
+  straight back. Otherwise it stays off, through Refresh too, until Claude
+  replies in that session again or it comes to need you.
+- **Hidden (N)** lists everything off the board under **Removed from your
+  board**, each with **Put back**.
 
-Click a tile's title (in the editor panel, the › beside it) to open the
-conversation beside the board (up to its latest 400 messages; for a cloud
-session, its most recent part), in
-Claude's chat style: your messages in gray bubbles on the right, replies as
-plain text. On a narrow window the conversation takes the board's place, with a
-**Board** button to go back. Sessions in the cloud show a cloud icon.
+### Refresh, Freeze and Clear board
 
-Above the grid is a count line, such as
-`14 on your board · 2 pinned · Updated just now`, and these buttons:
+- **Refresh** refills the board with your latest 16 sessions. Pins stay, and
+  tiles you closed stay off. You can undo it.
+- **Freeze** holds new sessions off the board while you focus. Anything that
+  needs you still comes in. While frozen, the board shows `Frozen · N new`.
+- **Clear board** removes every unpinned tile. You can undo it. A cleared
+  session comes back if it later needs you, on Refresh, or when you put it
+  back.
 
-- **Refresh**: refill the board with your latest 16 sessions. Pins stay, and
-  tiles you closed with × stay off. You can undo it.
-- **Freeze**: hold new items off the board. Anything that needs you still comes
-  in. While frozen, the board shows `Frozen · N new`.
-- **Clear board**: remove every unpinned tile. You can undo it. A cleared item
-  comes back only if it later asks you something, or when you put it back.
+### What it leaves off
 
-**Hidden (N)**, beside those buttons when anything is off the board, opens
-**Removed from your board** under the board: each closed, cleared or
-program-run item with a **Put back** button. Press it again to fold the list
-away.
+- **One-off `claude -p` runs** that a program started and no person typed
+  into stay off the board unless you put them back.
+- **A Project thread** that was woken several times shows as one tile, not one
+  per wake, under the thread's name.
 
-Option rows and the reply bar are shown but inert, marked "Coming later".
-Ensemble never answers, sends or changes anything.
+## Privacy and security
 
-Escape closes the board. **Open board** or `/ensemble` opens it again.
+Ensemble only reads. It runs on your computer and reads cloud sessions only
+through Claude Code's own remote tools.
 
-## Exactly what it reads
+**What it reads.** Two kinds of files inside `~/.claude`, Claude Code's
+folder (or wherever `CLAUDE_CONFIG_DIR` points):
 
-**On this computer**, Ensemble reads two kinds of files, both inside `~/.claude`, Claude Code's
-configuration folder. If you moved that folder with `CLAUDE_CONFIG_DIR`, it
-reads from there instead.
-
-- `~/.claude/sessions/*.json`: one small file per running Claude Code session
-  (session id, folder, name, and whether it is busy, waiting or idle). It opens
-  only `.json` files and never any other file in that folder, such as `.key`
-  files.
+- `~/.claude/sessions/*.json`: one small file per running session (its id,
+  folder, name, and whether it is busy, waiting or idle). Only `.json` files;
+  never anything else in that folder, such as `.key` files.
 - `~/.claude/projects/<project>/<session>.jsonl`: Claude Code's saved
-  transcripts. For a tile it reads the end of the file (up to 2 MB), and the
-  first 64 KB once, for the session's first prompt as its title and its Project
-  thread. A session another session started, whose thread shows only further
-  in, is searched once for it (up to 16 MB, as plain text). When you open
-  a conversation it reads up to the last 4 MB of that one file, then only what
+  transcripts. For a tile it reads the end of the file (up to 2 MB) and the
+  first 64 KB once. For a session another session started, it searches the
+  rest once (up to 16 MB) for its Project thread. When you open a
+  conversation it reads up to the last 4 MB of that one file, then only what
   is added to it.
 
-It reads through Claude Code's own plugin file API. About every 3 seconds it
-lists those two folders and re-reads only the files whose size or
-modification time changed. One guard in the code refuses every other path.
+About every 3 seconds it lists those two folders and re-reads only the files
+that changed. One guard in the code refuses every other path.
 
-**It never reads a credential file**: not `~/.claude/.credentials.json`, the
-macOS keychain, `.key`, `.pem` or `.env` files, or anything else that holds a
-token or password.
+**What it never reads.** No credential file: not
+`~/.claude/.credentials.json`, the macOS keychain, `.key`, `.pem` or `.env`
+files, or anything else that holds a token or password.
 
-**Cloud sessions** (claude.ai/code) come from Claude's own `claude-code-remote`
-tools, where your session has them: only `list_sessions` and `list_events`,
-both read-only, at most every 15 seconds and in the background, and a
-session's events only when it changed (at most four sessions a pass, each in
-turn). A call unanswered after 20
-seconds is given up, and then the cloud is left alone for five minutes,
-opened conversations included. Sessions that run on this computer are skipped there, since they are
-read from disk. Where those tools aren't connected, the board shows local
-sessions only.
+**Cloud sessions** (claude.ai/code) come only through Claude's own `claude-code-remote` tools,
+where your session has them: `list_sessions` and `list_events`, both
+read-only, at most every 15 seconds. Where those tools aren't connected, the
+board shows the sessions on your computer only.
 
-**Secrets in what it shows:** text from a session (titles, replies, questions,
+**Secrets are masked.** Text from a session (titles, replies, questions,
 conversations) is masked for keys, tokens and passwords before it is kept or
-drawn, first by Ensemble's own patterns and then by Claude Code's. Of a
-session's folder it keeps only the folder's name, not its path. Nothing from
-a session is stored on disk or written to a log.
+drawn: first by Ensemble's own patterns, then by Claude Code's. Of a session's
+folder it keeps only the folder's name, never its path. No text from a session
+is stored on disk or written to a log.
 
-**What it writes:** only its own small store (pins, closed, cleared and
-put-back items, Freeze, one undo step, and when you last opened the board): a JSON file Claude Code keeps for each plugin, in
-`~/.claude/plugins/store/`, named after the plugin (`ensemble_...json`).
+**What it writes.** Only its own small store of session ids, times and flags:
+pins, closed, cleared and put-back sessions, Freeze, one undo step, and when
+you last opened the board. That's a JSON file Claude Code keeps for each
+plugin in `~/.claude/plugins/store/`.
 
 **What it never does:**
 
@@ -140,7 +206,7 @@ put-back items, Freeze, one undo step, and when you last opened the board): a JS
 - No model calls
 - No running programs
 - No writes to your transcripts or projects
-- No sending messages or answers
+- No sending prompts, answers or messages to any session
 
 The code is small enough to check yourself:
 
@@ -154,47 +220,21 @@ The code is small enough to check yourself:
 | `hooks/board.ts` | Board rules |
 | `hooks/view.tsx` | Drawing |
 
-## Install
+## Limits
 
-**In a terminal Claude Code session**, at the prompt:
-
-```
-/plugin install ensemble --marketplace kovza/ensemble
-```
-
-Answer `y` to add the marketplace, then pick a scope. User scope is first;
-press Enter.
-
-**From a shell:**
-
-```
-claude plugin install ensemble --marketplace kovza/ensemble
-```
-
-**In the desktop app** (where `/plugin` doesn't run): click **+** next to the
-prompt box, then **Plugins**, then **Add marketplace** with
-`kovza/ensemble`, then **Add plugin**.
-
-Then start or continue a session. Press **Open board** in the row above the
-prompt, or type `/ensemble`.
-
-**To try it from a clone without installing:**
-
-```
-claude --plugin-dir /path/to/ensemble
-```
-
-## Remove
-
-- **Terminal prompt:** `/plugin uninstall ensemble`. To keep it but turn it
-  off, run `/plugin` and disable it.
-- **Shell:** `claude plugin uninstall ensemble`. Optionally run
-  `claude plugin marketplace remove ensemble` to forget the marketplace.
-- **Desktop app:** click **+** next to the prompt box, then **Plugins**, then
-  remove Ensemble.
-
-Ensemble changed no files of yours. Its board settings may stay behind in
-`~/.claude/plugins/store/ensemble_*.json`; delete that file to remove them too.
+- **Read-only for now.** You can't answer a question or reply from the board:
+  option rows and the reply bar are shown but marked "Coming later". Open the
+  session itself to answer.
+- **Claude Code sessions only.** Other tools and agents may come later.
+- **Statuses are read from transcripts**, so one can lag a few seconds behind
+  the session, and a session that stopped without a word shows as Failed
+  after ten minutes.
+- **Cloud sessions** need Claude's remote tools connected in the session you
+  open the board from, and refresh about every 15 seconds. A conversation
+  opened from the cloud shows its most recent part.
+- **Long conversations** show their latest 400 messages.
+- **Only secrets are masked.** Folder names, titles and replies show as they
+  are, so check the board before you share a screenshot of it.
 
 ## Development
 
@@ -206,6 +246,12 @@ claude plugin test .
 node --test scripts/
 ```
 
+To try your clone without installing it:
+
+```
+claude --plugin-dir /path/to/ensemble
+```
+
 Turn on the secret scan before your first commit. It runs on every commit and
 refuses one whose files, file names or message hold a key, token, password
 or credential file:
@@ -215,8 +261,7 @@ git config core.hooksPath .githooks
 node scripts/scan-secrets.mjs
 ```
 
-Contributing rules, including the security rules and the rule against
-attribution lines in commits and pull requests, live in `CLAUDE.md`.
+Contributing rules, including the security rules, live in `CLAUDE.md`.
 
 ## License
 
