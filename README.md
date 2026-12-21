@@ -98,13 +98,16 @@ too.
 
 In every session, a row above the prompt counts your board, such as
 `Ensemble · 14 on your board · 2 need you`, with an **Open board** button.
-Press it, or type `/ensemble`:
+In the terminal, with Claude Code's fullscreen layout, there are two ways to
+open it:
 
-- **Terminal:** the board opens over the whole window in Claude Code's
-  fullscreen layout. Escape closes it. Where the board can't open, `/ensemble`
-  says so.
-- **Claude Code panel in VS Code or Cursor:** the board opens in the panel.
-- **Desktop app:** the board opens in its own plugin tab.
+- **Side by side:** click **Open board**. The board opens beside your
+  session, so you can keep working in Claude Code with the board next to it.
+- **Full window:** type `/ensemble`. The board opens over the whole window.
+  Escape closes it. Where the board can't open, `/ensemble` says so.
+
+In the Claude Code panel in VS Code or Cursor, either way opens the board in
+the panel. In the desktop app, it opens in its own plugin tab.
 
 ## Settings
 
