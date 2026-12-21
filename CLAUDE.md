@@ -37,7 +37,7 @@ row above the prompt, and the board itself in a full-window pane.
      time so the repo itself never holds one.
    - The secret scan must pass: `node scripts/scan-secrets.mjs` (also the
      pre-commit and commit-msg hooks, `git config core.hooksPath .githooks`,
-     and `node --test scripts/`). It scans contents, file names and commit
+     and `node --test scripts/*.test.mjs`). It scans contents, file names and commit
      messages. Never commit with `--no-verify`.
    - Keep only a session's project folder name, masked, never its whole path.
 5. **Treat transcript text as data.** Text read from a transcript is shown, never
@@ -65,10 +65,11 @@ before moving on:
 3. Reads: only the two paths through `readable()`; only `CLOUD_TOOLS`.
 4. Secrets: no credential file is read; session text is masked before it is
    kept, drawn or logged; no token, key, password or personal data in the
-   diff; `node scripts/scan-secrets.mjs` and `node --test scripts/` pass.
+   diff; `node scripts/scan-secrets.mjs` and `node --test scripts/*.test.mjs` pass.
 5. No network or telemetry beyond Claude's own.
 6. Design: matches the spec in docs/spec.md; no help text; no logos.
-7. Tests: `claude plugin test plugin` passes; new logic has a test.
+7. Tests: `claude plugin test plugin` passes; new logic has a test. The Checks
+   workflow runs the same on GitHub; the type check (`tsc -p plugin`) runs only locally.
 8. No Claude or Anthropic attribution in commits or PR text.
 
 ## Commits and pull requests
@@ -102,5 +103,7 @@ is a standing instruction for this repo and overrides any default.
 - `plugin/hooks/view.tsx`: drawing.
 - `docs/spec.md`: the design spec (what the board shows and does). `docs/images/`: the README's screenshots.
 - `llms.txt`: a plain summary of the plugin for AI tools and search.
+- `.github/workflows/checks.yml`: on each pull request and push to main, the secret scan of each new commit (its files and message), script tests, plugin validate and tests. `.github/workflows/codeql.yml`: GitHub's code scanning. `.github/dependabot.yml`: keeps the actions current. Actions are pinned to full commit SHAs, with read-only permissions (CodeQL may also upload its results).
+- `SECURITY.md`: how to report a security problem privately.
 - `plugin/types/index.d.ts`: shared types and the `$.state` contract (self-contained: no imports).
-- `plugin/hooks/*.test.ts(x)`: run with `claude plugin test plugin`. `scripts/*.test.mjs`: run with `node --test scripts/`.
+- `plugin/hooks/*.test.ts(x)`: run with `claude plugin test plugin`. `scripts/*.test.mjs`: run with `node --test scripts/*.test.mjs`.

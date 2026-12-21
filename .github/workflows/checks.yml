@@ -1,0 +1,97 @@
+# Checks every pull request and every push to main: the secret scan, the
+# script tests, and Claude Code's own plugin validate and tests. Read-only:
+# it changes nothing in the repo and uses no secrets.
+#
+# The type check (tsc -p plugin) is not run here: its types are written by
+# Claude Code when a session loads the plugin, which needs a signed-in,
+# interactive session. Run it locally before a pull request.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  # A newer push to a pull request replaces its run; every push to main is checked to the end.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Tests, secret scan and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # The Claude Code release the plugin is tested with; Dependabot does not move it.
+      CLAUDE_CODE_VERSION: 2.1.353
+      CLAUDE_CONFIG_DIR: ${{ github.workspace }}/../claude-config
+      DISABLE_AUTOUPDATER: '1'
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Secret scan of every file
+        run: node scripts/scan-secrets.mjs
+
+      - name: Secret scan of each new commit, its files and its message
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          # A secret added in one commit and removed in a later one still lands
+          # in history, so each commit is scanned, not only the last.
+          scanner=scripts/scan-secrets.mjs
+          if [ "$EVENT" = pull_request ]; then
+            range="$PR_BASE..$PR_HEAD"
+            # Scan with main's own scanner, so a pull request cannot weaken it.
+            if git cat-file -e "$PR_BASE:scripts/scan-secrets.mjs" 2>/dev/null; then
+              mkdir -p "$RUNNER_TEMP/base"
+              git archive "$PR_BASE" | tar -x -C "$RUNNER_TEMP/base"
+              scanner="$RUNNER_TEMP/base/scripts/scan-secrets.mjs"
+            fi
+          elif [[ -n "$PUSH_BEFORE" && ! "$PUSH_BEFORE" =~ ^0+$ ]] && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            range="$PUSH_BEFORE..$PUSH_AFTER"
+          else
+            # A new branch or a force push: the pushed commit alone.
+            range="-1 $PUSH_AFTER"
+          fi
+          shas=$(git rev-list $range)
+          for sha in $shas; do
+            dir="$RUNNER_TEMP/commit-$sha"
+            mkdir -p "$dir"
+            git archive "$sha" | tar -x -C "$dir"
+            node "$scanner" --root="$dir"
+            git log -1 --format=%B "$sha" > "$RUNNER_TEMP/message.txt"
+            node "$scanner" --message="$RUNNER_TEMP/message.txt"
+          done
+
+      - name: Script tests
+        run: node --test scripts/*.test.mjs
+
+      - name: Install Claude Code
+        run: npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+
+      - name: Validate the plugin and the marketplace
+        run: |
+          claude plugin validate plugin
+          claude plugin validate .
+
+      - name: Plugin tests
+        run: claude plugin test plugin

@@ -349,7 +349,7 @@ these rules stay outside it. From the repo folder:
 claude plugin validate plugin
 claude plugin validate .
 claude plugin test plugin
-node --test scripts/
+node --test scripts/*.test.mjs
 ```
 
 To try your clone without installing it:
@@ -367,7 +367,15 @@ git config core.hooksPath .githooks
 node scripts/scan-secrets.mjs
 ```
 
-Contributing rules, including the security rules, live in `CLAUDE.md`.
+Every pull request runs these checks on GitHub too: the secret scan of each
+commit's files and message, the script tests, validate and the plugin
+tests, plus GitHub's code scanning. The type check runs only on your
+computer, since its types come from a Claude Code session: once a session
+has loaded the plugin (`claude --plugin-dir /path/to/ensemble/plugin`), run
+`npx -p typescript tsc -p plugin --noEmit`.
+
+Contributing rules, including the security rules, live in `CLAUDE.md`. To
+report a security problem privately, see `SECURITY.md`.
 
 ## License
 

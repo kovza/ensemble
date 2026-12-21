@@ -1,4 +1,4 @@
-// Tests for the secret scan. Run: node --test scripts/
+// Tests for the secret scan. Run: node --test scripts/*.test.mjs
 // Fake secrets are built from pieces so this file itself passes the scan.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

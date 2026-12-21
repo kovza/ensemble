@@ -5,7 +5,7 @@
 // refuses out of the code.
 // It reads one line at a time and skips text inside strings, so keep `$`
 // out of template strings and don't split a call that passes it across lines.
-// Run: node --test scripts/
+// Run: node --test scripts/*.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
