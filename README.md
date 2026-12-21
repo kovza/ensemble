@@ -377,6 +377,14 @@ has loaded the plugin (`claude --plugin-dir /path/to/ensemble/plugin`), run
 Contributing rules, including the security rules, live in `CLAUDE.md`. To
 report a security problem privately, see `SECURITY.md`.
 
+## Show your support
+
+Want a board like this built into Claude itself, across chats, projects and
+Claude Code? Add a 👍 to the
+[feature request](https://github.com/anthropics/claude-code/issues/119044).
+
+If Ensemble helps you, a ⭐ on this repo helps others find it.
+
 ## License
 
 MIT. See `LICENSE`.
