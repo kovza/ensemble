@@ -1,6 +1,7 @@
-# Ensemble
-
-**One live board for all your Claude Code sessions.**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
+  <img src="docs/images/banner-light.png" alt="Ensemble: one live board for all your Claude Code sessions. Read-only, local and cloud sessions, in the terminal, VS Code and the desktop app." width="100%">
+</picture>
 
 Ensemble is a Claude Code plugin that shows your Claude Code sessions on one
 live board: what each one is doing, which ones need you, and what Claude said
